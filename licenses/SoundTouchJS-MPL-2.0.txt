@@ -1,0 +1,11 @@
+SoundTouchJS is licensed under the Mozilla Public License, version 2.0 (MPL-2.0).
+Copyright and authorship notices are included in the upstream package and source files.
+
+The full license text is available at:
+https://www.mozilla.org/en-US/MPL/2.0/
+
+Upstream project:
+https://github.com/cutterbl/SoundTouchJS
+
+Package used by LOOP ROOM:
+@soundtouchjs/audio-worklet 2.1.1
