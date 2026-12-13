@@ -23,12 +23,20 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install audio engine and bundler
+        run: npm install --no-audit --no-fund
+      - name: Build offline audio assets
+        run: npm run prepare:web
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-      - name: Upload website
+      - name: Upload built website
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: ./www
       - name: Deploy website
         id: deployment
         uses: actions/deploy-pages@v4
