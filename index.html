@@ -317,7 +317,7 @@ function toggleTrack(){
    .catch(err=>{message('Source playback failed',mediaErrorText(err));status('Source playback blocked');});
  }else{$('sourcePlay').textContent='Ⅱ';status('Playing source track',true);}
 }
-if(sourceMedia){sourceMedia.ontimeupdate=()=>{if(!sourceMedia.paused){playhead=sourceMedia.currentTime;renderWave();}};sourceMedia.onended=()=>{$('sourcePlay').textContent='SRC';status('Source track ended');};}
+function attachSourceMediaEvents(){if(!sourceMedia)return;sourceMedia.ontimeupdate=()=>{if(!sourceMedia.paused){playhead=sourceMedia.currentTime;renderWave();}};sourceMedia.onended=()=>{$('sourcePlay').textContent='SRC';status('Source track ended');};}
 
 function toggleSelectedPad(){
  if(!sourceBuffer)return toast('Load a track first');
@@ -411,17 +411,23 @@ $('wave').onpointermove=e=>{if(!pointers.has(e.pointerId)||!sourceBuffer)return;
 $('wave').onpointerup=e=>{pointers.delete(e.pointerId);if(pointers.size<2)pinch=null;drag=null};$('wave').onpointercancel=e=>{pointers.delete(e.pointerId);pinch=null;drag=null};
 $('overview').onpointerdown=e=>{if(!sourceBuffer)return;const r=$('overview').getBoundingClientRect(),t=clamp((e.clientX-r.left)/r.width,0,1)*sourceBuffer.duration;view.start=clamp(t-view.span/2,0,sourceBuffer.duration-view.span);renderWave()};
 $('sourceBpm').onchange=()=>{const v=clamp(Number($('sourceBpm').value)||100,40,240);$('sourceBpm').value=v.toFixed(2);pads.forEach(p=>{if(p)p.cache=null});renderWave()};$('projectBpm').onchange=()=>{const v=clamp(Number($('projectBpm').value)||100,40,240);$('projectBpm').value=v.toFixed(2);pads.forEach(p=>invalidatePad(p))};$('sourceKey').onchange=()=>toast('Track key: '+($('sourceKey').value||'unknown'));
+function makeTestToneWav(){
+ const sampleRate=22050,samples=Math.floor(sampleRate*.32),bytes=44+samples*2,buffer=new ArrayBuffer(bytes),view=new DataView(buffer);
+ const write=(offset,str)=>{for(let i=0;i<str.length;i++)view.setUint8(offset+i,str.charCodeAt(i));};
+ write(0,'RIFF');view.setUint32(4,bytes-8,true);write(8,'WAVE');write(12,'fmt ');view.setUint32(16,16,true);
+ view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,sampleRate,true);view.setUint32(28,sampleRate*2,true);
+ view.setUint16(32,2,true);view.setUint16(34,16,true);write(36,'data');view.setUint32(40,samples*2,true);
+ for(let i=0;i<samples;i++){const fade=Math.min(1,i/300,(samples-i)/500),sample=Math.sin(2*Math.PI*440*i/sampleRate)*.25*fade;view.setInt16(44+i*2,Math.max(-32768,Math.min(32767,Math.round(sample*32767))),true);}
+ return new Blob([buffer],{type:'audio/wav'});
+}
 $('audioTest').onclick=()=>{
- try{
-  const ac=ctx(),resumed=ac.state==='running'?Promise.resolve():ac.resume();
-  Promise.resolve(resumed).then(()=>{
-   const osc=ac.createOscillator(),gain=ac.createGain();osc.type='sine';osc.frequency.value=440;
-   gain.gain.setValueAtTime(.0001,ac.currentTime);gain.gain.exponentialRampToValueAtTime(.15,ac.currentTime+.015);
-   gain.gain.setValueAtTime(.15,ac.currentTime+.12);gain.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+.18);
-   osc.connect(gain);gain.connect(ac.destination);osc.start(ac.currentTime);osc.stop(ac.currentTime+.19);
-   status('TEST: audio context running · '+ac.state,true);toast('You should hear a short tone');
-  }).catch(err=>{console.error(err);message('Audio test failed',String(err));status('Audio test failed');});
- }catch(err){message('Audio test failed',String(err));status('Audio test failed');}
+ const url=URL.createObjectURL(makeTestToneWav()),audio=new Audio();
+ audio.preload='auto';audio.src=url;audio.volume=.6;
+ audio.onended=()=>{URL.revokeObjectURL(url);status('Native audio test finished');};
+ audio.onerror=()=>{URL.revokeObjectURL(url);message('Native audio test failed','Browser media error '+(audio.error?audio.error.code:'unknown'));status('Native audio test failed');};
+ let result;
+ try{result=audio.play();}catch(err){URL.revokeObjectURL(url);message('Native audio test failed',mediaErrorText(err));return;}
+ if(result&&typeof result.then==='function')result.then(()=>{status('Native audio output is playing',true);toast('You should hear a short tone');}).catch(err=>{URL.revokeObjectURL(url);message('Native audio test blocked',mediaErrorText(err));status('Native audio test blocked');});
 };
 function waitForMediaMetadata(media){
  return new Promise((resolve,reject)=>{
@@ -447,7 +453,7 @@ $('audioFile').onchange=async e=>{
   const mediaReady=waitForMediaMetadata(sourceMedia).catch(err=>{console.warn('HTML media source unavailable:',err);sourceMedia=null;});
   const ac=ctx(),ab=await file.arrayBuffer();
   sourceBuffer=await ac.decodeAudioData(ab.slice(0));
-  await mediaReady;
+  await mediaReady;attachSourceMediaEvents();
   analyzeAudio(sourceBuffer);
   const bpm=estimateBpm(sourceBuffer);$('sourceBpm').value=bpm.toFixed(2);$('projectBpm').value=bpm.toFixed(2);
   $('trackMeta').textContent=fmt(sourceBuffer.duration,false)+' · '+sourceBuffer.numberOfChannels+' ch · '+Math.round(sourceBuffer.sampleRate/1000)+' kHz';
