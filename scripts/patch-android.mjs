@@ -4,7 +4,7 @@ import path from 'node:path';
 const manifestPath = path.resolve('android/app/src/main/AndroidManifest.xml');
 let xml = await readFile(manifestPath, 'utf8');
 
-const activityPattern = /<activity\\b(?=[^>]*android:name="[^"]*MainActivity")[^>]*>/s;
+const activityPattern = /<activity\b(?=[^>]*android:name="[^"]*MainActivity")[^>]*>/s;
 const match = xml.match(activityPattern);
 if (!match) {
   throw new Error('Could not find Capacitor MainActivity in AndroidManifest.xml');
@@ -22,8 +22,8 @@ await writeFile(manifestPath, xml, 'utf8');
 const stringsPath = path.resolve('android/app/src/main/res/values/strings.xml');
 try {
   let strings = await readFile(stringsPath, 'utf8');
-  if (/<string name="app_name">[\\s\\S]*?<\\/string>/.test(strings)) {
-    strings = strings.replace(/<string name="app_name">[\\s\\S]*?<\\/string>/, '<string name="app_name">LOOP ROOM</string>');
+  if (/<string name="app_name">[\s\S]*?<\/string>/.test(strings)) {
+    strings = strings.replace(/<string name="app_name">[\s\S]*?<\/string>/, '<string name="app_name">LOOP ROOM</string>');
   }
   await writeFile(stringsPath, strings, 'utf8');
 } catch (error) {
