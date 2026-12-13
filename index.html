@@ -165,8 +165,10 @@ async function playPad(i,{sourceIndex=i,pitchOffset=0}={}){
   node.loopStart=bounds.start;node.loopEnd=bounds.end;
   // Fallback playback still makes the pad audible if the time-stretch module failed.
   if(usedRawFallback){
-   if(Math.abs(playbackRateFor(p)-1)>.0001)node.playbackRate.value=playbackRateFor(p);
-   if(pitch)node.detune.value=pitch*100;
+   const src=clamp(Number($('sourceBpm').value)||100,40,240),dst=clamp(Number($('projectBpm').value)||src,40,240);
+   const basicRate=(syncEnabled?dst/src:1)*(100/(100+clamp(Number(p.stretch)||0,-50,50)));
+   node.playbackRate.value=clamp(Number.isFinite(basicRate)?basicRate:1,.25,4);
+   if(pitch)node.detune.value=clamp(pitch,-24,24)*100;
   }
   filter.type='lowpass';filter.frequency.value=clamp(p.filter,40,ac.sampleRate*.48);filter.Q.value=.7;
   node.connect(filter);filter.connect(gain);gain.connect(ac.destination);
