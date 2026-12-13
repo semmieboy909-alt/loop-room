@@ -1,4 +1,4 @@
-# LOOP ROOM — mobile sample workstation
+# LOOP ROOM v1.4.1 — mobile sample workstation
 
 Open this app on an HTTPS origin (GitHub Pages), not from a local `content://` file URL. Audio is decoded and processed locally in your browser; your songs are not uploaded to this repository.
 
@@ -36,3 +36,8 @@ LOOP ROOM uses the official Signalsmith Stretch 1.3.2 Web Audio/WASM AudioWorkle
 - Project BPM and TIME STRETCH determine playback rate and output duration.
 - The Signalsmith module is bundled locally for both GitHub Pages and the Android APK.
 - The module's MIT license is included in `www/licenses`.
+
+
+## Pitch render latency fix (v1.4.1)
+
+The Signalsmith Stretch renderer now reserves render time for the worklet's output latency, queries the exact output latency through the AudioWorklet, and crops only that leading processing delay. The resulting AudioBuffer starts at the selected cue's original source time and has the exact target frame count. This prevents short pitch-processed cues from being truncated or rendered as silence.
