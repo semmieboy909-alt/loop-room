@@ -163,7 +163,13 @@ async function renderWithSignalsmith(channelArrays,sampleRate,playbackRate,pitch
  const outputDuration=outputFrames/sampleRate;
  const OfflineContext=window.OfflineAudioContext||window.webkitOfflineAudioContext;
  if(!OfflineContext)throw new Error('OfflineAudioContext is unavailable in this Android WebView.');
- const offline=new OfflineContext(channels,outputFrames,sampleRate);
+
+ // Signalsmith's start() intentionally delays its output by outputLatencySeconds.
+ // The former renderer allocated only outputFrames, so short cues ended before
+ // the delayed audio was emitted. Reserve space, then trim the exact latency.
+ const latencyReserveFrames=Math.ceil(sampleRate*1.25);
+ const safetyTailFrames=256;
+ const offline=new OfflineContext(channels,outputFrames+latencyReserveFrames+safetyTailFrames,sampleRate);
  const SignalsmithStretch=await loadEngine();
  const stretch=await SignalsmithStretch(offline,{
   numberOfInputs:0,
@@ -171,13 +177,35 @@ async function renderWithSignalsmith(channelArrays,sampleRate,playbackRate,pitch
   outputChannelCount:[channels]
  });
  stretch.connect(offline.destination);
- // Transfer independent channel copies to the AudioWorklet; never detach the source track.
+
+ // Transfer fresh channel copies to the worklet; keep the source track intact.
  const workletChannels=channelArrays.map(channel=>new Float32Array(channel));
  await stretch.addBuffers(workletChannels,workletChannels.map(channel=>channel.buffer));
- // IMPORTANT: start() schedules the processor at its own output-latency offset.
- // This is the official API's latency compensation; schedule({output: 0}) skips that.
+
+ // Query the exact output latency used internally by start(undefined,...).
+ const latencyInfo=await stretch.latencyDetails();
+ const leadingFrames=Math.ceil(Math.max(0,Number(latencyInfo?.output)||0)*sampleRate);
+ if(leadingFrames>latencyReserveFrames-128){
+  throw new Error('Pitch processor latency exceeds the offline render reserve.');
+ }
+
+ // start() starts at currentTime + outputLatencySeconds and compensates internally.
  await stretch.start(undefined,0,outputDuration,playbackRate,pitchSemitones);
- return await offline.startRendering();
+ const rendered=await offline.startRendering();
+ stretch.disconnect();
+
+ const lastFrame=leadingFrames+outputFrames;
+ if(lastFrame>rendered.length){
+  throw new Error('Pitch processor render ended before the full cue was available.');
+ }
+
+ // Remove only the worklet's known leading latency, not any source audio.
+ // The resulting buffer begins at the exact original cue-start time.
+ const aligned=ctx().createBuffer(channels,outputFrames,sampleRate);
+ for(let c=0;c<channels;c++){
+  aligned.copyToChannel(rendered.getChannelData(c).subarray(leadingFrames,lastFrame),c);
+ }
+ return aligned;
 }
 function analyzeAudio(buf){const data=buf.getChannelData(0),block=1024,count=Math.ceil(data.length/block),lo=new Float32Array(count),hi=new Float32Array(count),tone=new Float32Array(count),novelty=new Float32Array(count);let prev=0;for(let b=0;b<count;b++){let mn=1,mx=-1,sq=0,diff=0,prior=0,n=0;for(let i=b*block;i<Math.min(data.length,(b+1)*block);i++){const v=data[i];mn=Math.min(mn,v);mx=Math.max(mx,v);sq+=v*v;if(n)diff+=Math.abs(v-prior);prior=v;n++}lo[b]=mn;hi[b]=mx;const rms=Math.sqrt(sq/Math.max(1,n)),hf=diff/Math.max(1,n)/(rms+.0001);tone[b]=clamp(hf*1.9,0,1);novelty[b]=Math.max(0,rms-prev);prev=rms}peaks={lo,hi,tone,novelty,block}}
 function estimateBpm(buf){const d=buf.getChannelData(0),sr=buf.sampleRate,hop=512,count=Math.min(18000,Math.floor(d.length/hop));if(count<100)return 100;const env=new Float32Array(count);let prev=0;for(let k=0;k<count;k++){let sum=0;const a=k*hop,b=Math.min(d.length,a+hop);for(let i=a;i<b;i++)sum+=d[i]*d[i];const rms=Math.sqrt(sum/Math.max(1,b-a));env[k]=Math.max(0,rms-prev);prev=rms}const frame=hop/sr,minLag=Math.floor(60/180/frame),maxLag=Math.ceil(60/60/frame);let bestLag=minLag,best=-1;for(let lag=minLag;lag<=maxLag;lag++){let corr=0;for(let i=lag;i<count;i++)corr+=env[i]*env[i-lag];if(corr>best){best=corr;bestLag=lag}}let bpm=60/(bestLag*frame);while(bpm<75)bpm*=2;while(bpm>160)bpm/=2;return clamp(bpm,60,180)}
