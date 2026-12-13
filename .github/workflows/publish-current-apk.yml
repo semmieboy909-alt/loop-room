@@ -1,0 +1,47 @@
+name: Publish direct LOOP ROOM APK download
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/publish-current-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    name: Publish latest verified Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download successful APK build
+        uses: actions/download-artifact@v4
+        with:
+          name: LOOP-ROOM-ANDROID-APK
+          path: ./download
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: 49167079095
+
+      - name: Verify and name APK
+        run: |
+          test -s ./download/app-debug.apk
+          cp ./download/app-debug.apk ./LOOP-ROOM-v1.3.0.apk
+          file ./LOOP-ROOM-v1.3.0.apk
+
+      - name: Publish direct public APK link
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: loop-room-v1.3.0-current
+          name: LOOP ROOM v1.3.0 · Latest Android APK
+          body: |
+            Latest verified LOOP ROOM v1.3.0 Android APK.
+            App source matches the current main branch; the only later change was the APK download workflow.
+            Download LOOP-ROOM-v1.3.0.apk and open it on your Android phone.
+          files: ./LOOP-ROOM-v1.3.0.apk
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+          make_latest: true
