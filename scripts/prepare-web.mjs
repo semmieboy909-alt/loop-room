@@ -7,5 +7,6 @@ const webDir = path.join(root, 'www');
 
 await mkdir(webDir, { recursive: true });
 await copyFile(path.join(root, 'index.html'), path.join(webDir, 'index.html'));
+await copyFile(path.join(root, 'SignalsmithStretch.mjs'), path.join(webDir, 'SignalsmithStretch.mjs'));
 
-console.log('Prepared LOOP ROOM web assets for the Android app.');
+console.log('Prepared LOOP ROOM web assets and bundled Signalsmith Stretch 1.3.2 for Android.');
