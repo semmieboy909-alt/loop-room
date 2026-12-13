@@ -53,26 +53,26 @@ jobs:
         run: test -s android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Name APK for direct phone download
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk LOOP-ROOM-v1.3.0.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk LOOP-ROOM-v1.4.1.apk
 
       - name: Keep build artifact
         uses: actions/upload-artifact@v4
         with:
           name: LOOP-ROOM-ANDROID-APK
-          path: LOOP-ROOM-v1.3.0.apk
+          path: LOOP-ROOM-v1.4.1.apk
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: apk-v1.3.0-build-${{ github.run_number }}
-          name: LOOP ROOM v1.3.0 · Android APK
+          tag_name: apk-v1.4.1-build-${{ github.run_number }}
+          name: LOOP ROOM v1.4.1 · Android APK
           body: |
-            Direct Android installation package for LOOP ROOM v1.3.0.
+            Direct Android installation package for LOOP ROOM v1.4.1.
 
-            Download LOOP-ROOM-v1.3.0.apk and open it on your Android phone.
-          files: LOOP-ROOM-v1.3.0.apk
+            Download LOOP-ROOM-v1.4.1.apk and open it on your Android phone.
+          files: LOOP-ROOM-v1.4.1.apk
           fail_on_unmatched_files: true
           generate_release_notes: false
           make_latest: true
