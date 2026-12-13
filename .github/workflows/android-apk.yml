@@ -1,4 +1,5 @@
 name: Build LOOP ROOM Android APK
+# Rebuild current main branch so the APK matches the latest website commit.
 
 on:
   workflow_dispatch:
