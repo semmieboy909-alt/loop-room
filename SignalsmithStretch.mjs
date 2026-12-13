@@ -57,6 +57,12 @@ function registerWorkletProcessor(Module, audioNodeKey) {
 				latency: _ => {
 					return this.inputLatencySeconds + this.outputLatencySeconds;
 				},
+				latencyDetails: _ => {
+					return {
+						input: this.inputLatencySeconds,
+						output: this.outputLatencySeconds
+					};
+				},
 				setUpdateInterval: seconds => {
 					this.timeIntervalSamples = sampleRate*seconds;
 				},
