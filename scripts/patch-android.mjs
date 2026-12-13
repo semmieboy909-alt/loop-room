@@ -102,8 +102,8 @@ const namePattern = /(\bversionName\s*=?\s*)["'][^"']*["']/;
 if (!codePattern.test(gradle) || !namePattern.test(gradle)) {
   throw new Error('Could not update Android versionCode/versionName in ' + appGradle);
 }
-gradle = gradle.replace(codePattern, '$13');
-gradle = gradle.replace(namePattern, '$1"1.3.0"');
+gradle = gradle.replace(codePattern, (_match, prefix) => prefix + '3');
+gradle = gradle.replace(namePattern, (_match, prefix) => prefix + '"1.3.0"');
 await writeFile(appGradle, gradle, 'utf8');
 
 // Keep the launcher name clean and consistent.
