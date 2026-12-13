@@ -87,7 +87,7 @@
 <div class="knobcontrol"><button class="dial" data-knob="level"><i></i></button><span class="diallabel">LEVEL</span><span class="dialvalue" id="levelValue">85%</span></div><div class="knobcontrol"><button class="dial" data-knob="filter"><i></i></button><span class="diallabel">FILTER</span><span class="dialvalue" id="filterValue">20 kHz</span></div><div class="knobcontrol"><button class="dial" data-knob="attack"><i></i></button><span class="diallabel">ATTACK</span><span class="dialvalue" id="attackValue">0 ms</span></div><div class="knobcontrol"><button class="dial" data-knob="release"><i></i></button><span class="diallabel">RELEASE</span><span class="dialvalue" id="releaseValue">120 ms</span></div>
 <button class="effectbtn" id="reverseBtn"><span class="effecticon">◀</span><span>REVERSE</span></button><button class="effectbtn" id="favoriteBtn"><span class="effecticon">★</span><span>FAVORITE</span></button>
 <div class="numericcontrol"><div class="numerichead"><span>TIME STRETCH</span><b id="stretchValue">0%</b></div><div class="numericrow"><button id="stretchDown">▼</button><input id="timeStretch" type="number" value="0" min="-50" max="50" step="1"><span>%</span><button id="stretchUp">▲</button></div></div>
-<div class="numericcontrol"><div class="numerichead"><span>KEY SHIFT</span><b id="pitchValue">0 st</b></div><div class="numericrow"><button id="pitchDown">▼</button><input id="keyShift" type="number" value="0" min="-24" max="24" step="1"><span>st</span><button id="pitchUp">▲</button></div></div>
+<div class="numericcontrol"><div class="numerichead"><span title="Pitch only: cue start, end and duration stay fixed">KEY SHIFT · LOCKED</span><b id="pitchValue">0 st</b></div><div class="numericrow"><button id="pitchDown">▼</button><input id="keyShift" type="number" value="0" min="-24" max="24" step="1"><span>st</span><button id="pitchUp">▲</button></div></div>
 <button class="effectbtn" id="optionsBtn"><span class="effecticon">⚙</span><span>OPTIONS</span></button></section>
 <section class="padbar"><div class="viewtabs"><button class="viewtab active" id="padsTab">PADS</button><button class="viewtab" id="sequenceTab">SEQUENCER</button></div><div class="pad-actions"><div class="autoset"><button id="autosetBtn">Find Samples</button><button id="autosetArrow">▾</button></div><button class="barbtn" id="selectAll">SELECT ALL</button><button class="barbtn" id="deletePads">▤</button><button class="barbtn" id="copyPad">COPY</button><button class="barbtn" id="pastePad" disabled>PASTE</button><button class="barbtn" id="pianoMode">♬ KEYS</button><button class="barbtn" id="exportPad">EXPORT</button><span class="padcount" id="padCount">0 / 32 CUES</span></div><div class="pop" id="autosetMenu"><button data-auto="find">Find Samples — best regions</button><button data-auto="slicer">Set Slicer — 32 in a row</button><button data-auto="random">Set Random — 32 random cues</button><button data-auto="key">Key Shift Pad — chromatic pads</button></div></section>
 <section class="padgrid" id="padGrid"></section>
@@ -121,7 +121,7 @@
 <div class="overlay" id="messageOverlay"><div class="dialog"><h2 id="messageTitle">Notice</h2><p id="messageText"></p><div style="text-align:right"><button class="primary" id="messageClose">OK</button></div></div></div>
 <div id="toast" style="position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#f1d34b;color:#111;padding:7px 12px;border-radius:4px;font-size:10px;font-weight:900;z-index:80;display:none;max-width:90vw;text-align:center"></div>
 <script type="module">
-const MODULE_URL='https://cdn.jsdelivr.net/npm/signalsmith-stretch@1.3.2/SignalsmithStretch.mjs', $=id=>document.getElementById(id);
+const MODULE_URL='./SignalsmithStretch.mjs', $=id=>document.getElementById(id);
 const COLORS=['#d00000','#b94a00','#ffc400','#c77c00','#a6a600','#32a000','#e00014','#b58c00','#b24a00','#d00000','#c00000','#ae2700','#b44a00','#092fbf','#ad4a00','#b52700','#a97800','#b41419','#00a72c','#c00010','#00a22e','#c0004b','#b34c00','#c50088','#0a24bd','#00a334','#0b27bb','#c6001d','#b7009b','#cb4a00','#bb00a6','#00a32c'];
 const HOTKEYS=Array(16).fill('').concat(['Y','H','U','J','K','O','L','P','A','W','S','E','D','F','T','G']),DEFAULT={level:.85,filter:20000,attack:0,release:.12,stretch:0,pitch:0,reverse:false,favorite:false};
 let audioContext=null,sourceBuffer=null,peaks=null,pads=Array(32).fill(null),selectedPad=0,selectedSet=new Set(),playhead=0,view={start:0,span:1},drag=null,pointers=new Map(),pinch=null,activeVoices=new Map(),trackNode=null,trackStartedAt=0,trackOffset=0,raf=0,enginePromise=null,mono=true,holdMode=false,loopEnabled=true,syncEnabled=true,keyboardMode=false,padSelectMode=false,snapEnabled=true,autoPlayNew=true,masterLevel=.9,cueLengthBeats=4,history=[],future=[];
@@ -182,8 +182,58 @@ function renderControls(){const p=currentPad()||DEFAULT;for(const name of ['leve
 function renderAll(){renderPads();renderWave();renderControls();renderSequence();buttons()}
 function createCueAt(index,start){if(!sourceBuffer)return message('Load a track first','Choose an audio file before creating cue points.');if(snapEnabled)start=Math.round(start/beatSeconds())*beatSeconds();const len=cueLengthSeconds(),a=clamp(start,0,Math.max(0,sourceBuffer.duration-MINLEN)),b=clamp(a+len,a+MINLEN,sourceBuffer.duration);saveHistory();pads[index]={start:a,end:b,...DEFAULT,cache:null};selectedPad=index;selectedSet.clear();renderAll();status('Cue '+String(index+1).padStart(2,'0')+' set at '+fmt(a));if(autoPlayNew)playPad(index)}
 function padClick(i){if(padSelectMode){selectedSet.has(i)?selectedSet.delete(i):selectedSet.add(i);selectedPad=i;renderPads();return}if(!pads[i]){createCueAt(i,playhead);return}selectedPad=i;renderControls();renderWave();renderPads();playPad(i)}
-async function loadPadBuffer(p){const key=[p.start.toFixed(5),p.end.toFixed(5),$('sourceBpm').value,$('projectBpm').value,syncEnabled,p.stretch,p.pitch,p.reverse].join('|');if(p.cache&&p.cache.key===key)return p.cache.buffer;const sr=sourceBuffer.sampleRate,ch=Math.min(2,sourceBuffer.numberOfChannels),from=Math.floor(p.start*sr),to=Math.min(sourceBuffer.length,Math.floor(p.end*sr)),frames=Math.max(1,to-from),rate=(syncEnabled?Number($('projectBpm').value)/Number($('sourceBpm').value):1)*(100/(100+p.stretch));let out;if(Math.abs(rate-1)<.0001&&Math.abs(p.pitch)<.001){out=ctx().createBuffer(ch,frames,sr);for(let c=0;c<ch;c++)out.copyToChannel(sourceBuffer.getChannelData(c).subarray(from,to),c)}else{const mod=await loadEngine(),off=new OfflineAudioContext(ch,Math.max(128,Math.ceil(frames/rate)),sr),stretch=await mod(off,{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[ch]});stretch.connect(off.destination);const arr=[];for(let c=0;c<ch;c++)arr.push(new Float32Array(sourceBuffer.getChannelData(c).subarray(from,to)));await stretch.addBuffers(arr,arr.map(a=>a.buffer));stretch.schedule({active:true,input:0,rate:rate,semitones:p.pitch,tonalityHz:8000});out=await off.startRendering()}if(p.reverse){const rev=ctx().createBuffer(out.numberOfChannels,out.length,out.sampleRate);for(let c=0;c<out.numberOfChannels;c++){const a=out.getChannelData(c),b=rev.getChannelData(c);for(let j=0;j<a.length;j++)b[j]=a[a.length-1-j]}out=rev}p.cache={key,buffer:out};return out}
-async function playPad(i){const p=pads[i];if(!p||!sourceBuffer)return;if(mono)for(const k of [...activeVoices.keys()])if(k!==i)stopPad(k);if(activeVoices.has(i)){stopPad(i);return}status('Processing pad '+String(i+1).padStart(2,'0')+'…');try{const ac=ctx();await ac.resume();const buf=await loadPadBuffer(p),node=ac.createBufferSource(),filter=ac.createBiquadFilter(),gain=ac.createGain();node.buffer=buf;node.loop=loopEnabled;filter.type='lowpass';filter.frequency.value=p.filter;node.connect(filter);filter.connect(gain);gain.connect(getEffectsGraph(ac).input);const now=ac.currentTime;gain.gain.setValueAtTime(0,now);gain.gain.linearRampToValueAtTime(p.level*masterLevel,now+Math.max(.003,p.attack));node.start();activeVoices.set(i,{node,gain});node.onended=()=>{activeVoices.delete(i);renderPads();status('Ready')};renderPads();status('Playing pad '+String(i+1).padStart(2,'0'),true)}catch(e){console.error(e);message('Could not play sample',e.message+' Check your internet connection and try again.');status('Pad processing failed')}}
+async function loadPadBuffer(p){
+ // Keep the cue in original source-time coordinates. KEY SHIFT only changes semitones;
+ // BPM sync and TIME STRETCH alone determine the output duration.
+ const sr=sourceBuffer.sampleRate,ch=Math.min(2,sourceBuffer.numberOfChannels);
+ const sourceStart=clamp(Number(p.start)||0,0,sourceBuffer.duration);
+ const sourceEnd=clamp(Number(p.end)||sourceBuffer.duration,sourceStart+MINLEN,sourceBuffer.duration);
+ const from=clamp(Math.floor(sourceStart*sr),0,sourceBuffer.length-1);
+ const to=clamp(Math.floor(sourceEnd*sr),from+1,sourceBuffer.length);
+ const frames=to-from;
+ const sourceBpm=clamp(Number($('sourceBpm').value)||100,40,240);
+ const projectBpm=clamp(Number($('projectBpm').value)||sourceBpm,40,240);
+ const bpmRate=syncEnabled?projectBpm/sourceBpm:1;
+ const timeStretchRate=100/(100+clamp(Number(p.stretch)||0,-50,50));
+ const rate=clamp(bpmRate*timeStretchRate,.5,2);
+ const semitones=clamp(Number(p.pitch)||0,-24,24);
+ const targetFrames=Math.max(128,Math.round(frames/rate));
+ const key=[from,to,sourceBpm,projectBpm,syncEnabled,p.stretch,semitones,p.reverse].join('|');
+ if(p.cache&&p.cache.key===key)return p.cache.buffer;
+ let out;
+ if(Math.abs(rate-1)<.0001&&Math.abs(semitones)<.001){
+  out=ctx().createBuffer(ch,frames,sr);
+  for(let c=0;c<ch;c++)out.copyToChannel(sourceBuffer.getChannelData(c).subarray(from,to),c);
+ }else{
+  const mod=await loadEngine();
+  const off=new OfflineAudioContext(ch,targetFrames,sr);
+  const stretch=await mod(off,{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[ch]});
+  stretch.connect(off.destination);
+  const channels=[];
+  for(let c=0;c<ch;c++)channels.push(new Float32Array(sourceBuffer.getChannelData(c).subarray(from,to)));
+  await stretch.addBuffers(channels,channels.map(channel=>channel.buffer));
+  // rate controls duration; semitones controls pitch. Pitch never modifies the cue range.
+  stretch.schedule({output:0,active:true,input:0,rate,semitones,tonalityHz:8000});
+  out=await off.startRendering();
+  if(out.length!==targetFrames){
+   const exact=ctx().createBuffer(ch,targetFrames,sr);
+   for(let c=0;c<ch;c++)exact.copyToChannel(out.getChannelData(c).subarray(0,Math.min(out.length,targetFrames)),c);
+   out=exact;
+  }
+ }
+ if(p.reverse){
+  const reversed=ctx().createBuffer(out.numberOfChannels,out.length,out.sampleRate);
+  for(let c=0;c<out.numberOfChannels;c++){
+   const input=out.getChannelData(c),output=reversed.getChannelData(c);
+   for(let j=0;j<input.length;j++)output[j]=input[input.length-1-j];
+  }
+  out=reversed;
+ }
+ p.cache={key,buffer:out,sourceStart,sourceEnd,sourceFrames:frames,outputFrames:out.length,rate,semitones};
+ p.loopCache=null;
+ return out;
+}
+async function playPad(i){const p=pads[i];if(!p||!sourceBuffer)return;if(mono)for(const k of [...activeVoices.keys()])if(k!==i)stopPad(k);if(activeVoices.has(i)){stopPad(i);return}status('Processing pad '+String(i+1).padStart(2,'0')+'…');try{const ac=ctx();await ac.resume();const rawBuffer=await loadPadBuffer(p),buf=loopEnabled?getPadLoopBuffer(p,rawBuffer):rawBuffer,node=ac.createBufferSource(),filter=ac.createBiquadFilter(),gain=ac.createGain();node.buffer=buf;node.loop=loopEnabled;node.loopStart=0;node.loopEnd=buf.duration;filter.type='lowpass';filter.frequency.value=p.filter;node.connect(filter);filter.connect(gain);gain.connect(getEffectsGraph(ac).input);const now=ac.currentTime;gain.gain.setValueAtTime(0,now);gain.gain.linearRampToValueAtTime(p.level*masterLevel,now+Math.max(.003,p.attack));node.start();activeVoices.set(i,{node,gain});node.onended=()=>{activeVoices.delete(i);renderPads();status('Ready')};renderPads();status('Playing pad '+String(i+1).padStart(2,'0'),true)}catch(e){console.error(e);message('Could not play sample',e.message+' Check your internet connection and try again.');status('Pad processing failed')}}
 function stopPad(i){const v=activeVoices.get(i);if(!v)return;const now=ctx().currentTime,release=(pads[i]?.release||0)+.015;try{v.gain.gain.cancelScheduledValues(now);v.gain.gain.setTargetAtTime(0,now,Math.max(.01,release/4));v.node.stop(now+Math.max(.03,release))}catch(e){}activeVoices.delete(i);renderPads()}
 function stopAllPads(){for(const i of [...activeVoices.keys()])stopPad(i)}
 function toggleTrack(){if(!sourceBuffer)return;if(trackNode){trackNode.stop();trackNode=null;cancelAnimationFrame(raf);$('trackPlay').textContent='▶';status('Source stopped');return}stopAllPads();const ac=ctx(),n=ac.createBufferSource();n.buffer=sourceBuffer;n.connect(ac.destination);n.start(0,playhead);trackNode=n;trackOffset=playhead;trackStartedAt=ac.currentTime;$('trackPlay').textContent='Ⅱ';status('Playing source track',true);const tick=()=>{if(!trackNode)return;playhead=Math.min(sourceBuffer.duration,trackOffset+ctx().currentTime-trackStartedAt);renderWave();if(playhead>=sourceBuffer.duration){trackNode=null;$('trackPlay').textContent='▶';status('Track finished');return}raf=requestAnimationFrame(tick)};raf=requestAnimationFrame(tick);n.onended=()=>{if(trackNode===n){trackNode=null;$('trackPlay').textContent='▶';status('Track finished')}}}
@@ -218,7 +268,7 @@ function sampleScore(start,len){const[mn,mx,tone]=getPeakRange(start,Math.min(so
 function buildAutoset(mode){const beat=beatSeconds(),len=Math.min(cueLengthSeconds(),sourceBuffer.duration),maxStart=Math.max(0,sourceBuffer.duration-len),keep=pads.map(p=>p&&p.favorite?{...p,cache:null}:null),slots=Array.from({length:32},(_,i)=>i).filter(i=>!keep[i]),positions=[];if(mode==='slicer'){for(let i=0;i<32;i++){const t=playhead+i*len;if(t<=maxStart)positions.push(t)}}else if(mode==='random'){const total=Math.max(1,Math.floor(maxStart/beat)+1),used=new Set();while(positions.length<Math.min(32,total)){const n=Math.floor(Math.random()*total);if(!used.has(n)){used.add(n);positions.push(n*beat)}}positions.sort((a,b)=>a-b)}else if(mode==='key'){const base=pads[selectedPad]||{start:playhead};return{slots,positions:slots.map(()=>base.start),keep,mode}}else{const candidates=[];for(let t=0;t<=maxStart;t+=beat/2)candidates.push({t,score:sampleScore(t,len)});candidates.sort((a,b)=>b.score-a.score);const chosen=[];for(const c of candidates){if(chosen.length>=slots.length)break;if(chosen.every(x=>Math.abs(x.t-c.t)>Math.max(len*.72,beat*2)))chosen.push(c)}if(chosen.length<slots.length){for(const c of candidates){if(chosen.length>=slots.length)break;if(!chosen.some(x=>x.t===c.t))chosen.push(c)}}positions.push(...chosen.slice(0,slots.length).map(x=>x.t).sort((a,b)=>a-b))}return{slots,positions,keep,mode}}
 function autoset(mode){if(!sourceBuffer)return;saveHistory();const z=buildAutoset(mode);pads=z.keep;for(let n=0;n<z.slots.length;n++){const i=z.slots[n],start=z.positions[n];if(start===undefined)break;const len=Math.min(cueLengthSeconds(),sourceBuffer.duration-start),p={start,end:start+len,...DEFAULT,cache:null};if(mode==='key')p.pitch=-12+Math.round(n*24/Math.max(1,z.slots.length-1));pads[i]=p}selectedPad=pads.findIndex(Boolean);if(selectedPad<0)selectedPad=0;selectedSet.clear();renderAll();status('Autoset: '+mode+' · '+pads.filter(Boolean).length+' cues',true);toast(mode==='find'?'Find Samples finished':mode==='slicer'?'Slicer cues created':mode==='random'?'Random cues created':'Key Shift Pad created')}
 let autosetMode='find';$('autosetBtn').onclick=()=>autoset(autosetMode);$('autosetArrow').onclick=()=>$('autosetMenu').classList.toggle('show');$('autosetMenu').querySelectorAll('[data-auto]').forEach(b=>b.onclick=()=>{autosetMode=b.dataset.auto;$('autosetBtn').textContent=b.textContent.split(' —')[0];$('autosetMenu').classList.remove('show')});document.addEventListener('pointerdown',e=>{if(!$('autosetMenu').contains(e.target)&&e.target!==$('autosetArrow'))$('autosetMenu').classList.remove('show')});
-function updatePadParam(name,value){const p=currentPad();if(!p){DEFAULT[name]=value;return}p[name]=value;if(name==='pitch'||name==='stretch'||name==='reverse')p.cache=null;renderControls();renderPads();renderWave()}
+function updatePadParam(name,value){const p=currentPad();if(!p){DEFAULT[name]=value;return}p[name]=value;if(name==='pitch'||name==='stretch'||name==='reverse'){p.cache=null;p.loopCache=null}renderControls();renderPads()}
 function knobNorm(name,v){if(name==='filter')return Math.log(v/200)/Math.log(100);if(name==='level')return v;return v/2}
 function knobValue(name,n){if(name==='filter')return 200*Math.pow(100,n);if(name==='level')return n;return n*2}
 document.querySelectorAll('[data-knob]').forEach(btn=>{const name=btn.dataset.knob;let active=null;btn.onpointerdown=e=>{const p=currentPad()||DEFAULT;active={y:e.clientY,value:p[name]};btn.setPointerCapture(e.pointerId);e.preventDefault()};btn.onpointermove=e=>{if(!active)return;const n=clamp(knobNorm(name,active.value)+(active.y-e.clientY)/115,0,1);updatePadParam(name,knobValue(name,n))};btn.onpointerup=()=>active=null;btn.onpointercancel=()=>active=null});
@@ -440,20 +490,32 @@ $('reverbSize').onchange=()=>{if(effectsGraph)effectsGraph.convolver.buffer=make
 updateFxButtons();
 
 function makeSeamlessLoopBuffer(input){
+ // Preserve cue origin and exact duration. Older code removed the first 8 ms,
+ // which made the audible loop start disagree with the waveform cue marker.
  const frames=input.length,sr=input.sampleRate,channels=input.numberOfChannels;
  if(frames<64)return input;
- const fadeFrames=Math.min(Math.max(1,Math.floor(sr*.008)),Math.max(1,Math.floor(frames*.1)));
- if(fadeFrames<2||frames-fadeFrames<2)return input;
- const middleFrames=frames-2*fadeFrames,out=ctx().createBuffer(channels,frames-fadeFrames,sr);
+ const fadeFrames=Math.min(Math.max(2,Math.floor(sr*.008)),Math.max(2,Math.floor(frames*.04)));
+ if(fadeFrames>=frames)return input;
+ const out=ctx().createBuffer(channels,frames,sr);
  for(let channel=0;channel<channels;channel++){
   const src=input.getChannelData(channel),dst=out.getChannelData(channel);
-  dst.set(src.subarray(fadeFrames,frames-fadeFrames),0);
+  dst.set(src);
+  const first=src[0],start=frames-fadeFrames;
   for(let i=0;i<fadeFrames;i++){
-   const t=(i+1)/fadeFrames,tailWeight=Math.cos(t*Math.PI*.5),headWeight=Math.sin(t*Math.PI*.5);
-   dst[middleFrames+i]=src[frames-fadeFrames+i]*tailWeight+src[i]*headWeight;
+   const t=(i+1)/fadeFrames;
+   const blend=t*t*(3-2*t);
+   const at=start+i;
+   dst[at]=src[at]*(1-blend)+first*blend;
   }
  }
  return out;
+}
+function getPadLoopBuffer(p,input){
+ const key=p.cache?.key||'';
+ if(p.loopCache&&p.loopCache.key===key)return p.loopCache.buffer;
+ const buffer=makeSeamlessLoopBuffer(input);
+ p.loopCache={key,buffer};
+ return buffer;
 }
 function sequenceCrossfade(duration){return Math.min(.008,Math.max(.001,duration*.08))}
 function scheduleSequenceCycle(startAt,cycleIndex){
