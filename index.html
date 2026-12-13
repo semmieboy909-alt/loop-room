@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="theme-color" content="#111"><title>LOOP ROOM v1.3.0 — Sample Workstation</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="theme-color" content="#111"><title>LOOP ROOM v1.4.0 — Sample Workstation</title>
 <style>
 :root{color-scheme:dark;--y:#ffc400;--muted:#aaa;--text:#f4f4f4}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:#000;color:var(--text);font-family:Arial,Helvetica,sans-serif;overflow:hidden}button,input,select{font:inherit}button{color:inherit;cursor:pointer;touch-action:manipulation}button:disabled{opacity:.35}
 .app{height:100svh;width:100vw;max-width:1800px;margin:auto;padding:4px 7px;display:grid;grid-template-rows:24px 41px 18px minmax(78px,1fr) 56px 25px minmax(92px,1.1fr) 13px;gap:3px;background:#050505;overflow:hidden}
@@ -79,7 +79,7 @@
 <body>
 <div class="rotate"><div class="rotatecard"><div class="phone">▱ ↻</div><h2>Rotate your phone</h2><p>LOOP ROOM is designed for landscape mode. Turn your phone sideways to use the full pad layout.</p><button id="rotateFull" class="primary">Try landscape fullscreen</button></div></div>
 <main class="app" id="app">
-<header class="headbar"><div class="brand"><div class="brandmark">↻</div><div class="brandname">LOOP ROOM <span>Sample</span><b class="version-badge" id="versionTag">v1.3.0</b></div></div><div class="head-actions"><button class="iconbtn" id="undoBtn">↶</button><button class="iconbtn" id="redoBtn">↷</button><button class="iconbtn" id="fullBtn">⛶</button></div></header>
+<header class="headbar"><div class="brand"><div class="brandmark">↻</div><div class="brandname">LOOP ROOM <span>Sample</span><b class="version-badge" id="versionTag">v1.4.0</b></div></div><div class="head-actions"><button class="iconbtn" id="undoBtn">↶</button><button class="iconbtn" id="redoBtn">↷</button><button class="iconbtn" id="fullBtn">⛶</button></div></header>
 <section class="transport"><button class="toolbtn play" id="trackPlay">▶</button><button class="toolbtn filepick" id="loadTrack">LOAD</button><input id="audioFile" class="fileinput" type="file" accept="audio/*"><button class="toolbtn" id="triggerMode">TRIG</button><button class="toolbtn active" id="voiceMode">MONO</button><button class="toolbtn" id="addCue">＋ CUE</button><div class="trackinfo"><div class="trackname" id="trackName">No sample loaded</div><div class="tracksub" id="trackMeta">Choose a track from your phone</div></div><div class="metric"><label>BPM</label><input id="sourceBpm" type="number" value="100" min="40" max="240" step=".01"></div><div class="metric key"><label>KEY</label><select id="sourceKey"><option value="">—</option><option>C</option><option>C♯</option><option>D</option><option>D♯</option><option>E</option><option>F</option><option>F♯</option><option>G</option><option>G♯</option><option>A</option><option>A♯</option><option>B</option></select></div><div class="metric"><label>PROJ</label><input id="projectBpm" type="number" value="100" min="40" max="240" step=".01"></div><button class="toolbtn yellow sync" id="syncBtn">SYNC</button><button class="toolbtn" id="loopBtn">LOOP ON</button></section>
 <canvas id="overview" class="overview"></canvas>
 <section class="wavearea"><div class="waveheader"><span>SOURCE WAVEFORM · DRAG TO PAN · PINCH / WHEEL TO ZOOM · TAP TO PLACE PLAYHEAD</span><div class="wave-tools"><span id="cursorTime">00:00.000</span><button id="zoomMinus">−</button><button id="zoomPlus">＋</button><button id="zoomFit">FIT</button></div></div><canvas id="wave" class="wavecanvas"></canvas></section>
@@ -121,7 +121,7 @@
 <div class="overlay" id="messageOverlay"><div class="dialog"><h2 id="messageTitle">Notice</h2><p id="messageText"></p><div style="text-align:right"><button class="primary" id="messageClose">OK</button></div></div></div>
 <div id="toast" style="position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#f1d34b;color:#111;padding:7px 12px;border-radius:4px;font-size:10px;font-weight:900;z-index:80;display:none;max-width:90vw;text-align:center"></div>
 <script type="module">
-const APP_VERSION='1.3.0', $=id=>document.getElementById(id);
+const APP_VERSION='1.4.0', $=id=>document.getElementById(id);
 const COLORS=['#d00000','#b94a00','#ffc400','#c77c00','#a6a600','#32a000','#e00014','#b58c00','#b24a00','#d00000','#c00000','#ae2700','#b44a00','#092fbf','#ad4a00','#b52700','#a97800','#b41419','#00a72c','#c00010','#00a22e','#c0004b','#b34c00','#c50088','#0a24bd','#00a334','#0b27bb','#c6001d','#b7009b','#cb4a00','#bb00a6','#00a32c'];
 const HOTKEYS=Array(16).fill('').concat(['Y','H','U','J','K','O','L','P','A','W','S','E','D','F','T','G']),DEFAULT={level:.85,filter:20000,attack:0,release:.12,stretch:0,pitch:0,reverse:false,favorite:false};
 let audioContext=null,sourceBuffer=null,peaks=null,pads=Array(32).fill(null),selectedPad=0,selectedSet=new Set(),playhead=0,view={start:0,span:1},drag=null,pointers=new Map(),pinch=null,activeVoices=new Map(),trackNode=null,trackStartedAt=0,trackOffset=0,raf=0,enginePromise=null,mono=true,holdMode=false,loopEnabled=true,syncEnabled=true,keyboardMode=false,padSelectMode=false,snapEnabled=true,autoPlayNew=true,masterLevel=.9,cueLengthBeats=4,history=[],future=[];
@@ -147,13 +147,37 @@ async function loadEngine(){
  enginePromise=(async()=>{
   if(!window.isSecureContext)throw new Error('Audio processing requires HTTPS or the installed LOOP ROOM app.');
   const AudioContextClass=window.AudioContext||window.webkitAudioContext;
-  if(!AudioContextClass||!('audioWorklet'in AudioContextClass.prototype))throw new Error('This Android WebView does not support AudioWorklet processing. Update Android System WebView and try again.');
-  status('Loading SoundTouch pitch engine…');
-  const mod=await import('./soundtouch-engine.js');
-  if(typeof mod.processOffline!=='function')throw new Error('SoundTouch offline processor did not load correctly.');
-  return mod;
+  if(!AudioContextClass||!('audioWorklet'in AudioContextClass.prototype))throw new Error('This Android WebView does not support AudioWorklet. Update Android System WebView and try again.');
+  status('Loading Signalsmith Stretch 1.3.2…');
+  const mod=await import('./SignalsmithStretch.mjs');
+  if(typeof mod.default!=='function')throw new Error('Signalsmith Stretch could not be loaded from the local app files.');
+  return mod.default;
  })();
  try{return await enginePromise}catch(e){enginePromise=null;throw e}
+}
+async function renderWithSignalsmith(channelArrays,sampleRate,playbackRate,pitchSemitones){
+ const channels=channelArrays.length;
+ if(!channels||!channelArrays[0]?.length)throw new Error('The selected cue contains no audio samples.');
+ const inputFrames=channelArrays[0].length;
+ const outputFrames=Math.max(128,Math.ceil(inputFrames/playbackRate));
+ const outputDuration=outputFrames/sampleRate;
+ const OfflineContext=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+ if(!OfflineContext)throw new Error('OfflineAudioContext is unavailable in this Android WebView.');
+ const offline=new OfflineContext(channels,outputFrames,sampleRate);
+ const SignalsmithStretch=await loadEngine();
+ const stretch=await SignalsmithStretch(offline,{
+  numberOfInputs:0,
+  numberOfOutputs:1,
+  outputChannelCount:[channels]
+ });
+ stretch.connect(offline.destination);
+ // Transfer independent channel copies to the AudioWorklet; never detach the source track.
+ const workletChannels=channelArrays.map(channel=>new Float32Array(channel));
+ await stretch.addBuffers(workletChannels,workletChannels.map(channel=>channel.buffer));
+ // IMPORTANT: start() schedules the processor at its own output-latency offset.
+ // This is the official API's latency compensation; schedule({output: 0}) skips that.
+ await stretch.start(undefined,0,outputDuration,playbackRate,pitchSemitones);
+ return await offline.startRendering();
 }
 function analyzeAudio(buf){const data=buf.getChannelData(0),block=1024,count=Math.ceil(data.length/block),lo=new Float32Array(count),hi=new Float32Array(count),tone=new Float32Array(count),novelty=new Float32Array(count);let prev=0;for(let b=0;b<count;b++){let mn=1,mx=-1,sq=0,diff=0,prior=0,n=0;for(let i=b*block;i<Math.min(data.length,(b+1)*block);i++){const v=data[i];mn=Math.min(mn,v);mx=Math.max(mx,v);sq+=v*v;if(n)diff+=Math.abs(v-prior);prior=v;n++}lo[b]=mn;hi[b]=mx;const rms=Math.sqrt(sq/Math.max(1,n)),hf=diff/Math.max(1,n)/(rms+.0001);tone[b]=clamp(hf*1.9,0,1);novelty[b]=Math.max(0,rms-prev);prev=rms}peaks={lo,hi,tone,novelty,block}}
 function estimateBpm(buf){const d=buf.getChannelData(0),sr=buf.sampleRate,hop=512,count=Math.min(18000,Math.floor(d.length/hop));if(count<100)return 100;const env=new Float32Array(count);let prev=0;for(let k=0;k<count;k++){let sum=0;const a=k*hop,b=Math.min(d.length,a+hop);for(let i=a;i<b;i++)sum+=d[i]*d[i];const rms=Math.sqrt(sum/Math.max(1,b-a));env[k]=Math.max(0,rms-prev);prev=rms}const frame=hop/sr,minLag=Math.floor(60/180/frame),maxLag=Math.ceil(60/60/frame);let bestLag=minLag,best=-1;for(let lag=minLag;lag<=maxLag;lag++){let corr=0;for(let i=lag;i<count;i++)corr+=env[i]*env[i-lag];if(corr>best){best=corr;bestLag=lag}}let bpm=60/(bestLag*frame);while(bpm<75)bpm*=2;while(bpm>160)bpm/=2;return clamp(bpm,60,180)}
@@ -195,8 +219,8 @@ function renderAll(){renderPads();renderWave();renderControls();renderSequence()
 function createCueAt(index,start){if(!sourceBuffer)return message('Load a track first','Choose an audio file before creating cue points.');if(snapEnabled)start=Math.round(start/beatSeconds())*beatSeconds();const len=cueLengthSeconds(),a=clamp(start,0,Math.max(0,sourceBuffer.duration-MINLEN)),b=clamp(a+len,a+MINLEN,sourceBuffer.duration);saveHistory();pads[index]={start:a,end:b,...DEFAULT,cache:null};selectedPad=index;selectedSet.clear();renderAll();status('Cue '+String(index+1).padStart(2,'0')+' set at '+fmt(a));if(autoPlayNew)playPad(index)}
 function padClick(i){if(padSelectMode){selectedSet.has(i)?selectedSet.delete(i):selectedSet.add(i);selectedPad=i;renderPads();return}if(!pads[i]){createCueAt(i,playhead);return}selectedPad=i;renderControls();renderWave();renderPads();playPad(i)}
 async function loadPadBuffer(p){
- // Cue points stay in source-file time. Pitch and tempo are deliberately independent:
- // SoundTouch shifts semitones while playbackRate alone determines output duration.
+ // All cue coordinates remain tied to the original source file.
+ // Rate controls duration; semitones controls pitch independently.
  const sr=sourceBuffer.sampleRate,ch=Math.min(2,sourceBuffer.numberOfChannels);
  const sourceStart=clamp(Number(p.start)||0,0,sourceBuffer.duration);
  const sourceEnd=clamp(Number(p.end)||sourceBuffer.duration,sourceStart+MINLEN,sourceBuffer.duration);
@@ -209,31 +233,23 @@ async function loadPadBuffer(p){
  const stretchRate=100/(100+clamp(Number(p.stretch)||0,-50,50));
  const playbackRate=clamp(bpmRate*stretchRate,.5,2);
  const pitchSemitones=clamp(Number(p.pitch)||0,-24,24);
- const expectedFrames=Math.ceil(frames/playbackRate);
- const key=[from,to,sourceBpm,projectBpm,syncEnabled,p.stretch,pitchSemitones,p.reverse,'soundtouch-2.1.1'].join('|');
+ const outputFrames=Math.max(128,Math.ceil(frames/playbackRate));
+ const key=[from,to,sourceBpm,projectBpm,syncEnabled,p.stretch,pitchSemitones,p.reverse,'signalsmith-stretch-1.3.2'].join('|');
  if(p.cache&&p.cache.key===key)return p.cache.buffer;
 
- // Always extract the exact same source interval before any processing.
- const input=ctx().createBuffer(ch,frames,sr);
+ // Copy only the exact cue range. No pitch operation changes these source positions.
+ const channels=[];
  for(let c=0;c<ch;c++){
-  input.copyToChannel(sourceBuffer.getChannelData(c).subarray(from,to),c);
+  channels.push(new Float32Array(sourceBuffer.getChannelData(c).subarray(from,to)));
  }
- let out=input;
- if(Math.abs(playbackRate-1)>.0001||Math.abs(pitchSemitones)>.001){
-  const {processOffline}=await loadEngine();
-  const processorUrl=new URL('./soundtouch-processor.js',document.baseURI).href;
-  out=await processOffline({
-   input,
-   processorUrl,
-   pitchSemitones,
-   playbackRate,
-   interpolationStrategy:'lanczos'
-  });
-  // Pitch must never alter duration. SoundTouch's offline helper defines it as
-  // ceil(input.length / playbackRate), independent from pitchSemitones.
-  if(out.length!==expectedFrames){
-   throw new Error('Pitch processor returned '+out.length+' frames; expected '+expectedFrames+'. Please retry this cue.');
-  }
+ let out;
+ if(Math.abs(playbackRate-1)<.0001&&Math.abs(pitchSemitones)<.001){
+  out=ctx().createBuffer(ch,frames,sr);
+  for(let c=0;c<ch;c++)out.copyToChannel(channels[c],c);
+ }else{
+  status('Processing PAD '+String(selectedPad+1).padStart(2,'0')+' · Signalsmith…');
+  out=await renderWithSignalsmith(channels,sr,playbackRate,pitchSemitones);
+  if(out.length!==outputFrames)throw new Error('Signalsmith returned an unexpected sample length. Cue points were not changed.');
  }
  if(p.reverse){
   const reversed=ctx().createBuffer(out.numberOfChannels,out.length,out.sampleRate);
