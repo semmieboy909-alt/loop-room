@@ -1,0 +1,12 @@
+{
+  "appId": "com.looproom.mobile",
+  "appName": "LOOP ROOM",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#050505",
+    "allowMixedContent": false
+  }
+}
