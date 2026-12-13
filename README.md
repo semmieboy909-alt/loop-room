@@ -5,7 +5,7 @@ Open this app on an HTTPS origin (GitHub Pages), not from a local `content://` f
 ## Publish
 The GitHub Actions workflow in `.github/workflows/pages.yml` deploys the repository root to GitHub Pages on every push to `main`. In the repository's Settings → Pages, select **GitHub Actions** as the build and deployment source if it is not already selected.
 
-The app loads the official `signalsmith-stretch` 1.3.2 Web Audio/WASM module from jsDelivr. Internet access is needed to load the engine.
+The app bundles the official Signalsmith Stretch 1.3.2 Web Audio/WASM module locally under the MIT license. Pitch and time-stretch processing run in an AudioWorklet; no CDN download is needed.
 
 ## Pad playback
 Pads render their selected cue range into a short PCM WAV clip and play it through the browser's native media element. This keeps basic pad playback independent from AudioContext startup. The TEST button uses the same native media playback route.
@@ -27,3 +27,12 @@ Pads are preloaded before playback. Short crossfades are scheduled between adjac
 ## Effects
 
 The sequencer's master effects include tempo-synchronised delay and a convolution reverb with Room, Plate, and Hall impulse options. Both effects run locally through the Web Audio API.
+
+## Pitch and time-stretch engine
+
+LOOP ROOM uses the official Signalsmith Stretch 1.3.2 Web Audio/WASM AudioWorklet release. The cue start/end points remain in source-file time. The processing pipeline uses the documented `start()` API so Signalsmith applies its built-in output-latency compensation; the earlier manual `schedule({active: true})` start at output time zero is no longer used.
+
+- KEY SHIFT changes semitones.
+- Project BPM and TIME STRETCH determine playback rate and output duration.
+- The Signalsmith module is bundled locally for both GitHub Pages and the Android APK.
+- The module's MIT license is included in `www/licenses`.
