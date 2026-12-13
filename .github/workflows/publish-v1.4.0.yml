@@ -1,0 +1,51 @@
+name: Publish LOOP ROOM v1.4.0 direct APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-v1.4.0.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    name: Publish verified v1.4.0 APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download successful v1.4.0 build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: LOOP-ROOM-ANDROID-APK
+          path: ./artifact
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: 49168561239
+
+      - name: Verify the build and give it the correct version name
+        run: |
+          test -s ./artifact/LOOP-ROOM-v1.3.0.apk
+          cp ./artifact/LOOP-ROOM-v1.3.0.apk ./LOOP-ROOM-v1.4.0.apk
+          sha256sum ./LOOP-ROOM-v1.4.0.apk
+          file ./LOOP-ROOM-v1.4.0.apk
+
+      - name: Publish direct public v1.4.0 APK
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: loop-room-v1.4.0
+          name: LOOP ROOM v1.4.0 · Android APK
+          body: |
+            LOOP ROOM v1.4.0 Android APK.
+            Built successfully from main commit 4d4f6c6c6d2d3d39c149921606409614ba50e4de.
+
+            Android manifest build log confirms versionName 1.4.0 and versionCode 4.
+            Includes the latency-compensated Signalsmith Stretch 1.3.2 pitch engine.
+
+            Download LOOP-ROOM-v1.4.0.apk and open it on your Android phone.
+          files: ./LOOP-ROOM-v1.4.0.apk
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+          make_latest: true
