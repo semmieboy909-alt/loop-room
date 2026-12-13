@@ -42,7 +42,7 @@
 const MODULE_URL='https://cdn.jsdelivr.net/npm/signalsmith-stretch@1.3.2/SignalsmithStretch.mjs', $=id=>document.getElementById(id);
 const COLORS=['#d00000','#b94a00','#ffc400','#c77c00','#a6a600','#32a000','#e00014','#b58c00','#b24a00','#d00000','#c00000','#ae2700','#b44a00','#092fbf','#ad4a00','#b52700','#a97800','#b41419','#00a72c','#c00010','#00a22e','#c0004b','#b34c00','#c50088','#0a24bd','#00a334','#0b27bb','#c6001d','#b7009b','#cb4a00','#bb00a6','#00a32c'];
 const HOTKEYS=Array(16).fill('').concat(['Y','H','U','J','K','O','L','P','A','W','S','E','D','F','T','G']),DEFAULT={level:.85,filter:20000,attack:0,release:.12,stretch:0,pitch:0,reverse:false,favorite:false,loop:true};
-let audioContext=null,sourceBuffer=null,peaks=null,loopBounds=new WeakMap(),pads=Array(32).fill(null),selectedPad=0,selectedSet=new Set(),playhead=0,view={start:0,span:1},drag=null,pointers=new Map(),pinch=null,activeVoices=new Map(),pendingPads=new Set(),playTokens=new Map(),heldPadPointers=new Map(),trackNode=null,trackStartedAt=0,trackOffset=0,raf=0,enginePromise=null,mono=true,holdMode=false,loopEnabled=true,syncEnabled=true,keyboardMode=false,padSelectMode=false,snapEnabled=false,autoPlayNew=true,masterLevel=.9,cueLengthBeats=4,beatOffset=0,chainNodes=[],chainToken=0,chainBusy=false,history=[],future=[];
+let audioContext=null,sourceBuffer=null,sourceMedia=null,sourceMediaUrl=null,peaks=null,loopBounds=new WeakMap(),pads=Array(32).fill(null),selectedPad=0,selectedSet=new Set(),playhead=0,view={start:0,span:1},drag=null,pointers=new Map(),pinch=null,activeVoices=new Map(),pendingPads=new Set(),playTokens=new Map(),heldPadPointers=new Map(),trackNode=null,trackStartedAt=0,trackOffset=0,raf=0,enginePromise=null,mono=true,holdMode=false,loopEnabled=true,syncEnabled=true,keyboardMode=false,padSelectMode=false,snapEnabled=false,autoPlayNew=true,masterLevel=.9,cueLengthBeats=4,beatOffset=0,chainNodes=[],chainToken=0,chainBusy=false,history=[],future=[];
 const MINLEN=.012;
 function ctx(){
  const AC=window.AudioContext||window.webkitAudioContext;
@@ -155,7 +155,36 @@ function renderControls(){const p=currentPad()||DEFAULT;const loopState=p.loop==
 function renderAll(){renderPads();renderWave();renderControls();buttons()}
 function createCueAt(index,start){if(!sourceBuffer)return message('Load a track first','Choose an audio file before creating cue points.');if(snapEnabled){const beat=beatSeconds();start=beatOffset+Math.round((start-beatOffset)/beat)*beat;}const len=cueLengthSeconds(),a=clamp(start,0,Math.max(0,sourceBuffer.duration-MINLEN)),b=clamp(a+len,a+MINLEN,sourceBuffer.duration);saveHistory();pads[index]={start:a,end:b,...DEFAULT,loop:loopEnabled,cache:null};selectedPad=index;selectedSet.clear();renderAll();status('Cue '+String(index+1).padStart(2,'0')+' set at '+fmt(a));if(autoPlayNew)playPad(index)}
 function padClick(i){if(padSelectMode){selectedSet.has(i)?selectedSet.delete(i):selectedSet.add(i);selectedPad=i;renderPads();buttons();return}if(keyboardMode){if(!pads[selectedPad])return toast('Select a cue first, then use Piano Mode');playPad(i,{sourceIndex:selectedPad,pitchOffset:i-16});return}if(!pads[i]){createCueAt(i,playhead);return}selectedPad=i;renderControls();renderWave();renderPads();buttons();playPad(i)}
-function invalidatePad(p){if(!p)return;p.cache=null;if(p.renderCache)p.renderCache.clear();}
+function invalidatePad(p){
+ if(!p)return;
+ p.cache=null;if(p.renderCache)p.renderCache.clear();
+ p.rawBuffer=null;p.rawBufferKey=null;
+ if(p.mediaUrl){try{URL.revokeObjectURL(p.mediaUrl);}catch(e){}p.mediaUrl=null;p.mediaUrlKey=null;}
+}
+function makePadMediaUrl(p){
+ const sr=sourceBuffer.sampleRate,from=Math.floor(clamp(Number(p.start)||0,0,sourceBuffer.duration)*sr);
+ const to=Math.max(from+1,Math.min(sourceBuffer.length,Math.floor(clamp(Number(p.end)||sourceBuffer.duration,0,sourceBuffer.duration)*sr)));
+ const key=[from,to,!!p.reverse,!!(p.loop===undefined?loopEnabled:p.loop)].join(':');
+ if(p.mediaUrl&&p.mediaUrlKey===key)return p.mediaUrl;
+ const buffer=createCueAudioBuffer(p);
+ const safeBuffer=(p.loop===undefined?loopEnabled:p.loop)?makeLoopSafe(buffer):buffer;
+ const blob=wavBlob(safeBuffer);
+ if(p.mediaUrl)try{URL.revokeObjectURL(p.mediaUrl)}catch(e){}
+ p.mediaUrl=URL.createObjectURL(blob);p.mediaUrlKey=key;
+ return p.mediaUrl;
+}
+function disposePadMedia(p){
+ if(!p||!p.mediaUrl)return;
+ try{URL.revokeObjectURL(p.mediaUrl)}catch(e){}
+ p.mediaUrl=null;p.mediaUrlKey=null;
+}
+function mediaErrorText(err){
+ const name=err&&err.name?err.name:'PlaybackError';
+ const detail=err&&err.message?err.message:'The browser could not start this audio file.';
+ if(name==='NotAllowedError')return 'Android blocked audio playback. Tap the TEST button once, then tap the pad again.';
+ if(name==='NotSupportedError')return 'This browser cannot play the generated WAV sample. Try reloading the MP3 or opening the page in Chrome.';
+ return name+': '+detail;
+}
 function playbackRateFor(p){
  const source=clamp(Number($('sourceBpm').value)||100,40,240),project=clamp(Number($('projectBpm').value)||source,40,240);
  const tempoRate=syncEnabled?project/source:1,manualRate=100/(100+clamp(Number(p.stretch)||0,-50,50)),rate=tempoRate*manualRate;
@@ -212,70 +241,84 @@ function playPad(i,{sourceIndex=i,pitchOffset=0}={}){
  const p=pads[sourceIndex];if(!p||!sourceBuffer)return;
  if(chainBusy||chainNodes.length)stopChain();
  if(pendingPads.has(i))return;
- // A trigger tap always retriggers this pad; it does not turn the sound off.
  if(activeVoices.has(i))stopPad(i);
  if(mono)for(const k of [...activeVoices.keys()])if(k!==i)stopPad(k);
- const token=(playTokens.get(i)||0)+1;playTokens.set(i,token);
- const ac=ctx();let buffer;
- try{buffer=createCueAudioBuffer(p);}catch(err){
-  console.error('Cue buffer creation failed:',err);
-  message('Cue could not be prepared',err.message||'The sample region could not be read.');return;
+ let url;
+ try{url=makePadMediaUrl(p);}catch(err){
+  console.error('Could not render cue WAV:',err);
+  message('Sample could not be prepared',err.message||'The cue could not be converted into a playable sample.');
+  return;
  }
- pendingPads.add(i);renderPads();status('Starting pad '+String(sourceIndex+1).padStart(2,'0')+'…');
- let resumePromise;
- try{
-  // Start the resume call inside this genuine touch/click gesture.
-  resumePromise=ac.state==='running'?Promise.resolve():ac.resume();
- }catch(err){
-  pendingPads.delete(i);renderPads();message('Audio is blocked',err.message||'The browser did not allow audio to start.');return;
- }
- Promise.resolve(resumePromise).then(()=>{
-  if(playTokens.get(i)!==token)return;
-  if(ac.state!=='running')throw new Error('AudioContext did not enter the running state. Tap PLAY PAD once more to unlock audio.');
-  const sourceBpm=clamp(readBpm('sourceBpm')||100,40,240),projectBpm=clamp(readBpm('projectBpm')||sourceBpm,40,240);
-  const tempoRate=syncEnabled?projectBpm/sourceBpm:1,manualRate=100/(100+clamp(Number(p.stretch)||0,-50,50));
-  const rate=clamp(Number.isFinite(tempoRate*manualRate)?tempoRate*manualRate:1,.25,4);
-  const semitones=clamp((Number(p.pitch)||0)+pitchOffset,-24,24);
-  const voice=startVoiceNode(ac,buffer,p,sourceIndex,ac.currentTime+.01);
-  voice.node.playbackRate.setValueAtTime(rate,ac.currentTime);
-  voice.node.detune.setValueAtTime(semitones*100,ac.currentTime);
-  activeVoices.set(i,voice);pendingPads.delete(i);
-  voice.node.onended=()=>{
-   if(activeVoices.get(i)===voice){activeVoices.delete(i);renderPads();if(!activeVoices.size)status('Ready');}
-  };
-  renderPads();status('Pad '+String(sourceIndex+1).padStart(2,'0')+' · audio running',true);
- }).catch(err=>{
-  console.error('LOOP ROOM audio start failed:',err);
-  if(playTokens.get(i)===token){
-   pendingPads.delete(i);renderPads();
-   message('Pad playback failed',err.message||'Audio could not start. Check media volume and browser audio permission.');
-   status('Audio start failed');
+ // Native HTMLAudioElement bypasses the AudioContext/AudioWorklet path completely.
+ const audio=new Audio();
+ audio.preload='auto';
+ audio.playsInline=true;
+ audio.src=url;
+ audio.loop=p.loop===undefined?loopEnabled:!!p.loop;
+ audio.volume=clamp((Number(p.level??.85))*masterLevel,0,1);
+ const srcBpm=clamp(readBpm('sourceBpm')||100,40,240),dstBpm=clamp(readBpm('projectBpm')||srcBpm,40,240);
+ const tempoRate=syncEnabled?dstBpm/srcBpm:1;
+ const stretchRate=100/(100+clamp(Number(p.stretch)||0,-50,50));
+ const semitones=clamp((Number(p.pitch)||0)+pitchOffset,-24,24);
+ const rate=clamp(tempoRate*stretchRate*Math.pow(2,semitones/12),.25,4);
+ audio.playbackRate=rate;
+ if('preservesPitch' in audio)audio.preservesPitch=false;
+ else if('mozPreservesPitch' in audio)audio.mozPreservesPitch=false;
+ else if('webkitPreservesPitch' in audio)audio.webkitPreservesPitch=false;
+ const voice={audio,url,sourceIndex,padIndex:i};
+ activeVoices.set(i,voice);
+ audio.onplaying=()=>{if(activeVoices.get(i)===voice){renderPads();status('PLAYING PAD '+String(sourceIndex+1).padStart(2,'0'),true);}};
+ audio.onended=()=>{if(activeVoices.get(i)===voice){activeVoices.delete(i);renderPads();if(!activeVoices.size)status('Ready');}};
+ audio.onerror=()=>{
+  if(activeVoices.get(i)===voice){
+   const code=audio.error?audio.error.code:'unknown';
+   activeVoices.delete(i);renderPads();
+   message('Sample playback error','The browser could not decode the cue WAV (media error '+code+'). Reload the original audio and try again.');
+   status('Sample media error');
   }
- });
+ };
+ renderPads();status('REQUESTING PAD '+String(sourceIndex+1).padStart(2,'0')+'…');
+ // play() is invoked directly in the pad's trusted click/pointer interaction.
+ let promise;
+ try{promise=audio.play();}catch(err){
+  activeVoices.delete(i);renderPads();message('Pad playback blocked',mediaErrorText(err));status('Playback blocked');return;
+ }
+ if(promise&&typeof promise.then==='function'){
+  promise.then(()=>{
+   if(activeVoices.get(i)===voice){renderPads();status('PLAYING PAD '+String(sourceIndex+1).padStart(2,'0'),true);}
+  }).catch(err=>{
+   if(activeVoices.get(i)===voice){
+    activeVoices.delete(i);try{audio.pause();}catch(e){}
+    renderPads();message('Pad playback blocked',mediaErrorText(err));status('Playback blocked');
+   }
+  });
+ }
 }
 function stopPad(i){
- playTokens.set(i,(playTokens.get(i)||0)+1);pendingPads.delete(i);const v=activeVoices.get(i);if(!v){renderPads();return;}
- const now=ctx().currentTime,release=clamp(Number(pads[v.sourceIndex]?.release)||0,0,3)+.015;
- try{v.gain.gain.cancelScheduledValues(now);v.gain.gain.setTargetAtTime(0,now,Math.max(.008,release/4));v.node.stop(now+Math.max(.025,release));}catch(e){}
+ pendingPads.delete(i);
+ const voice=activeVoices.get(i);
+ if(!voice){renderPads();return;}
+ if(voice.audio){
+  try{voice.audio.pause();voice.audio.currentTime=0;}catch(e){}
+  activeVoices.delete(i);renderPads();return;
+ }
+ const now=ctx().currentTime,release=clamp(Number(pads[voice.sourceIndex]?.release)||0,0,3)+.015;
+ try{voice.gain.gain.cancelScheduledValues(now);voice.gain.gain.setTargetAtTime(0,now,Math.max(.008,release/4));voice.node.stop(now+Math.max(.025,release));}catch(e){}
  activeVoices.delete(i);renderPads();
 }
-function stopAllPads(){for(const i of [...activeVoices.keys()])stopPad(i);for(const i of [...pendingPads])stopPad(i)}
+function stopAllPads(){for(const i of [...activeVoices.keys()])stopPad(i);for(const i of [...pendingPads])stopPad(i);}
 function toggleTrack(){
- if(!sourceBuffer)return;
- if(trackNode){
-  try{trackNode.stop();}catch(e){}
-  trackNode=null;cancelAnimationFrame(raf);$('sourcePlay').textContent='SRC';status('Source stopped');return;
- }
- stopAllPads();const ac=ctx();
- const resume=ac.state==='running'?Promise.resolve():ac.resume();
- Promise.resolve(resume).then(()=>{
-  const n=ac.createBufferSource();n.buffer=sourceBuffer;n.connect(ac.destination);n.start(0,playhead);
-  trackNode=n;trackOffset=playhead;trackStartedAt=ac.currentTime;$('sourcePlay').textContent='Ⅱ';status('Playing source track',true);
-  const tick=()=>{if(!trackNode)return;playhead=Math.min(sourceBuffer.duration,trackOffset+ctx().currentTime-trackStartedAt);renderWave();if(playhead>=sourceBuffer.duration){trackNode=null;$('sourcePlay').textContent='SRC';status('Track finished');return;}raf=requestAnimationFrame(tick);};
-  raf=requestAnimationFrame(tick);
-  n.onended=()=>{if(trackNode===n){trackNode=null;$('sourcePlay').textContent='SRC';status('Track finished');}};
- }).catch(err=>{console.error(err);message('Source playback failed',String(err));});
+ if(!sourceMedia)return message('Source track unavailable','The original audio file could not be opened by the browser media player.');
+ if(!sourceMedia.paused){sourceMedia.pause();$('sourcePlay').textContent='SRC';status('Source stopped');return;}
+ try{if(Number.isFinite(playhead)&&playhead>=0&&playhead<sourceMedia.duration)sourceMedia.currentTime=playhead;else sourceMedia.currentTime=0;}catch(e){}
+ const promise=sourceMedia.play();
+ if(promise&&typeof promise.then==='function'){
+  promise.then(()=>{$('sourcePlay').textContent='Ⅱ';status('Playing source track',true);})
+   .catch(err=>{message('Source playback failed',mediaErrorText(err));status('Source playback blocked');});
+ }else{$('sourcePlay').textContent='Ⅱ';status('Playing source track',true);}
 }
+if(sourceMedia){sourceMedia.ontimeupdate=()=>{if(!sourceMedia.paused){playhead=sourceMedia.currentTime;renderWave();}};sourceMedia.onended=()=>{$('sourcePlay').textContent='SRC';status('Source track ended');};}
+
 function toggleSelectedPad(){
  if(!sourceBuffer)return toast('Load a track first');
  if(!pads[selectedPad])return toast('Create or select a pad first');
@@ -333,7 +376,7 @@ function sampleScore(start,len){
 function buildAutoset(mode){const beat=beatSeconds(),len=Math.min(cueLengthSeconds(),sourceBuffer.duration),maxStart=Math.max(0,sourceBuffer.duration-len),keep=pads.map(p=>p&&p.favorite?{...p,cache:null}:null),slots=Array.from({length:32},(_,i)=>i).filter(i=>!keep[i]),positions=[];if(mode==='slicer'){const first=beatOffset+Math.ceil((playhead-beatOffset)/len)*len;for(let i=0;i<32;i++){const t=first+i*len;if(t<=maxStart)positions.push(t)}}else if(mode==='random'){const step=beat/2,first=beatOffset+Math.ceil((0-beatOffset)/step)*step,total=Math.max(1,Math.floor((maxStart-first)/step)+1),used=new Set();while(positions.length<Math.min(32,total)){const n=Math.floor(Math.random()*total);if(!used.has(n)){used.add(n);positions.push(first+n*step)}}positions.sort((a,b)=>a-b)}else if(mode==='key'){const base=pads[selectedPad]||{start:playhead};return{slots,positions:slots.map(()=>base.start),keep,mode}}else{const candidates=[],step=beat/2,first=beatOffset+Math.ceil((0-beatOffset)/step)*step;for(let t=first;t<=maxStart;t+=step)candidates.push({t,score:sampleScore(t,len)});candidates.sort((a,b)=>b.score-a.score);const chosen=[];for(const c of candidates){if(chosen.length>=slots.length)break;if(chosen.every(x=>Math.abs(x.t-c.t)>Math.max(len*.72,beat*2)))chosen.push(c)}if(chosen.length<slots.length){for(const c of candidates){if(chosen.length>=slots.length)break;if(!chosen.some(x=>x.t===c.t))chosen.push(c)}}positions.push(...chosen.slice(0,slots.length).map(x=>x.t).sort((a,b)=>a-b))}return{slots,positions,keep,mode}}
 function autoset(mode){if(!sourceBuffer)return;saveHistory();const z=buildAutoset(mode);pads=z.keep;for(let n=0;n<z.slots.length;n++){const i=z.slots[n],start=z.positions[n];if(start===undefined)break;const len=Math.min(cueLengthSeconds(),sourceBuffer.duration-start),p={start,end:start+len,...DEFAULT,loop:loopEnabled,cache:null};if(mode==='key')p.pitch=-12+Math.round(n*24/Math.max(1,z.slots.length-1));pads[i]=p}selectedPad=pads.findIndex(Boolean);if(selectedPad<0)selectedPad=0;selectedSet.clear();renderAll();status('Autoset: '+mode+' · '+pads.filter(Boolean).length+' cues',true);toast(mode==='find'?'Find Samples finished':mode==='slicer'?'Slicer cues created':mode==='random'?'Random cues created':'Key Shift Pad created')}
 let autosetMode='find';$('autosetBtn').onclick=()=>autoset(autosetMode);$('autosetArrow').onclick=()=>$('autosetMenu').classList.toggle('show');$('autosetMenu').querySelectorAll('[data-auto]').forEach(b=>b.onclick=()=>{autosetMode=b.dataset.auto;$('autosetBtn').textContent=b.textContent.split(' —')[0];$('autosetMenu').classList.remove('show')});document.addEventListener('pointerdown',e=>{if(!$('autosetMenu').contains(e.target)&&e.target!==$('autosetArrow'))$('autosetMenu').classList.remove('show')});
-function updatePadParam(name,value){const p=currentPad();if(!p){DEFAULT[name]=value;return}p[name]=value;if(['pitch','stretch','reverse'].includes(name))invalidatePad(p);const voice=activeVoices.get(selectedPad);if(voice){const now=ctx().currentTime;if(name==='level')voice.gain.gain.setTargetAtTime(p.level*masterLevel,now,.015);if(name==='filter')voice.filter.frequency.setTargetAtTime(p.filter,now,.015);}renderControls();renderPads();renderWave()}
+function updatePadParam(name,value){const p=currentPad();if(!p){DEFAULT[name]=value;return}p[name]=value;if(['pitch','stretch','reverse'].includes(name))invalidatePad(p);const voice=activeVoices.get(selectedPad);if(voice){if(voice.audio){if(name==='level')voice.audio.volume=clamp(p.level*masterLevel,0,1);if(name==='pitch'||name==='stretch')voice.audio.playbackRate=clamp((syncEnabled?(Number($('projectBpm').value)||100)/(Number($('sourceBpm').value)||100):1)*(100/(100+clamp(Number(p.stretch)||0,-50,50)))*Math.pow(2,(Number(p.pitch)||0)/12),.25,4);}else{const now=ctx().currentTime;if(name==='level')voice.gain.gain.setTargetAtTime(p.level*masterLevel,now,.015);if(name==='filter')voice.filter.frequency.setTargetAtTime(p.filter,now,.015);}}renderControls();renderPads();renderWave()}
 function knobNorm(name,v){if(name==='filter')return Math.log(v/200)/Math.log(100);if(name==='level')return v;return v/2}
 function knobValue(name,n){if(name==='filter')return 200*Math.pow(100,n);if(name==='level')return n;return n*2}
 document.querySelectorAll('[data-knob]').forEach(btn=>{const name=btn.dataset.knob;let active=null;btn.onpointerdown=e=>{const p=currentPad()||DEFAULT;active={y:e.clientY,value:p[name]};btn.setPointerCapture(e.pointerId);e.preventDefault()};btn.onpointermove=e=>{if(!active)return;const n=clamp(knobNorm(name,active.value)+(active.y-e.clientY)/115,0,1);updatePadParam(name,knobValue(name,n))};btn.onpointerup=()=>active=null;btn.onpointercancel=()=>active=null});
@@ -380,8 +423,41 @@ $('audioTest').onclick=()=>{
   }).catch(err=>{console.error(err);message('Audio test failed',String(err));status('Audio test failed');});
  }catch(err){message('Audio test failed',String(err));status('Audio test failed');}
 };
-$('audioFile').onchange=async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;stopAllPads();if(trackNode){trackNode.stop();trackNode=null}status('Decoding audio…');$('trackName').textContent=file.name;try{const ac=ctx();await ac.resume();const ab=await file.arrayBuffer();sourceBuffer=await ac.decodeAudioData(ab.slice(0));try{await ac.resume()}catch(resumeError){console.warn(resumeError)}analyzeAudio(sourceBuffer);const bpm=estimateBpm(sourceBuffer);$('sourceBpm').value=bpm.toFixed(2);$('projectBpm').value=bpm.toFixed(2);$('trackMeta').textContent=fmt(sourceBuffer.duration,false)+' · '+sourceBuffer.numberOfChannels+' ch · '+Math.round(sourceBuffer.sampleRate/1000)+' kHz';pads=Array(32).fill(null);selectedPad=0;selectedSet.clear();beatOffset=0;playhead=0;view={start:0,span:sourceBuffer.duration};renderAll();status('Track loaded · BPM estimate '+bpm.toFixed(2),true);toast('Sample loaded. Tap waveform, then tap an empty pad.')}catch(err){console.error(err);sourceBuffer=null;message('Could not load audio',err.message);status('Audio load failed')}e.target.value=''};
-
+function waitForMediaMetadata(media){
+ return new Promise((resolve,reject)=>{
+  if(media.readyState>=1&&Number.isFinite(media.duration))return resolve();
+  const timeout=setTimeout(()=>{cleanup();reject(new Error('The browser did not read the audio file metadata in time.'));},12000);
+  const cleanup=()=>{clearTimeout(timeout);media.removeEventListener('loadedmetadata',loaded);media.removeEventListener('error',failed);};
+  const loaded=()=>{cleanup();resolve();};
+  const failed=()=>{const code=media.error?media.error.code:'unknown';cleanup();reject(new Error('Browser media decoder error '+code));};
+  media.addEventListener('loadedmetadata',loaded,{once:true});media.addEventListener('error',failed,{once:true});
+  media.load();
+ });
+}
+$('audioFile').onchange=async e=>{
+ const file=e.target.files&&e.target.files[0];if(!file)return;
+ stopAllPads();
+ if(sourceMedia){try{sourceMedia.pause();sourceMedia.removeAttribute('src');sourceMedia.load();}catch(err){}sourceMedia=null;}
+ if(sourceMediaUrl){try{URL.revokeObjectURL(sourceMediaUrl)}catch(err){}sourceMediaUrl=null;}
+ pads.forEach(disposePadMedia);
+ status('Opening audio file…');$('trackName').textContent=file.name;
+ try{
+  sourceMediaUrl=URL.createObjectURL(file);
+  sourceMedia=new Audio();sourceMedia.preload='auto';sourceMedia.src=sourceMediaUrl;sourceMedia.load();
+  const mediaReady=waitForMediaMetadata(sourceMedia).catch(err=>{console.warn('HTML media source unavailable:',err);sourceMedia=null;});
+  const ac=ctx(),ab=await file.arrayBuffer();
+  sourceBuffer=await ac.decodeAudioData(ab.slice(0));
+  await mediaReady;
+  analyzeAudio(sourceBuffer);
+  const bpm=estimateBpm(sourceBuffer);$('sourceBpm').value=bpm.toFixed(2);$('projectBpm').value=bpm.toFixed(2);
+  $('trackMeta').textContent=fmt(sourceBuffer.duration,false)+' · '+sourceBuffer.numberOfChannels+' ch · '+Math.round(sourceBuffer.sampleRate/1000)+' kHz';
+  pads=Array(32).fill(null);selectedPad=0;selectedSet.clear();beatOffset=0;playhead=0;view={start:0,span:sourceBuffer.duration};
+  renderAll();status('Track loaded · native pad player ready',true);toast('Audio loaded. Create a cue and tap its pad.');
+ }catch(err){
+  console.error('Audio load failed:',err);sourceBuffer=null;
+  message('Could not load audio',err.message);status('Audio load failed');
+ }finally{e.target.value='';}
+};
 async function prepareCueBuffers(){
  const indices=pads.map((p,i)=>p?i:-1).filter(i=>i>=0);
  if(!indices.length)throw new Error('Create at least one cue pad first.');
