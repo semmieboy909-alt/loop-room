@@ -9,3 +9,21 @@ The app loads the official `signalsmith-stretch` 1.3.2 Web Audio/WASM module fro
 
 ## Pad playback
 Pads render their selected cue range into a short PCM WAV clip and play it through the browser's native media element. This keeps basic pad playback independent from AudioContext startup. The TEST button uses the same native media playback route.
+
+## Waveform navigation and cue duplication
+
+- Tap the source waveform to place the playhead.
+- Drag an open area of the waveform to pan through the track.
+- Pinch on touch screens or use the mouse wheel to zoom around the pointer; use **FIT** to show the full track.
+- Drag the cue handles to change a pad's in/out points.
+- Select a pad and use **COPY** then **PASTE** to duplicate its cue and processing settings into the next free pad. Ctrl+C / Ctrl+V also work when a hardware keyboard is connected.
+
+## Sequencer
+
+The **SEQUENCER** tab builds an ordered chain from existing cue pads. Each step can select a pad, repeat it 1–16 times, move up/down, or be removed. **CHAIN LOOP** repeats the complete arrangement until stopped.
+
+Pads are preloaded before playback. Short crossfades are scheduled between adjacent steps and around the end of the chain so transitions do not have a deliberate silent gap. Cue loops also receive a short boundary crossfade.
+
+## Effects
+
+The sequencer's master effects include tempo-synchronised delay and a convolution reverb with Room, Plate, and Hall impulse options. Both effects run locally through the Web Audio API.
