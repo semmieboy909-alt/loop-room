@@ -280,9 +280,9 @@ function scheduleRollNotes(){
 }
 function drawRollLoop(){if(!rollPlaying)return;renderPiano();rollRAF=requestAnimationFrame(drawRollLoop)}
 function stopRollPlayback(reset=true){
- rollPlaying=false;if(rollTimer)clearTimeout(rollTimer);rollTimer=0;if(rollRAF)cancelAnimationFrame(rollRAF);rollRAF=0;
+ const beatBeforeStop=rollPlaying?rollCurrentBeat():rollCursorBeat;rollPlaying=false;if(rollTimer)clearTimeout(rollTimer);rollTimer=0;if(rollRAF)cancelAnimationFrame(rollRAF);rollRAF=0;
  const now=ctx().currentTime;for(const v of [...rollVoices]){try{v.gain.gain.cancelScheduledValues(now);v.gain.gain.setTargetAtTime(0,now,.006);v.node.stop(now+.025)}catch(e){}}
- if(reset)rollCursorBeat=0;else rollCursorBeat=rollCurrentBeat();
+ if(reset)rollCursorBeat=0;else rollCursorBeat=beatBeforeStop;
  $('rollPlay').textContent='▶ PLAY';$('rollPlay').classList.remove('roll-playing');renderPiano();if(status)status('Piano Roll stopped');
 }
 async function restartRollPlayback(){if(!rollPlaying)return;const beat=rollCurrentBeat();stopRollPlayback(false);await startRollPlayback(beat)}
@@ -305,7 +305,7 @@ $('rollCanvas').onpointerdown=e=>{
  if(p.y<p.m.rulerH){rollCursorBeat=rollSnapBeat(p.beat);renderPiano();return}
  const beat=rollSnapBeat(p.beat),pitch=p.pitch,hit=pianoNotes.slice().reverse().find(n=>n.pitch===pitch&&beat>=n.startBeat-.02&&beat<=n.startBeat+n.lengthBeat+.02);
  if(hit){
-  rollSelectedId=hit.id;selectedPad=hit.pad;const nx=p.m.keyW+hit.startBeat*p.m.beatW,nw=hit.lengthBeat*p.m.beatW,edge=p.x>nx+nw-10;
+  rollSelectedId=hit.id;selectedPad=hit.pad;const nx=p.m.keyW+hit.startBeat*p.m.beatW,nw=hit.lengthBeat*p.m.beatW,edge=p.x>nx+nw-Math.min(10,Math.max(3,nw*.22));
   saveHistory();rollDrag={type:edge?'resize':'move',id:hit.id,offsetBeat:beat-hit.startBeat,offsetPitch:pitch-hit.pitch,start:hit.startBeat,pitch:hit.pitch,length:hit.lengthBeat,pointer:e.pointerId};
  }else{
   if(!pads[selectedPad]){toast('Load audio, create a cue, then draw notes');return}
