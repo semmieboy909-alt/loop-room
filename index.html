@@ -486,12 +486,12 @@ function scheduleSequenceCycle(startAt,cycleIndex){
 }
 function armSequenceScheduler(){
  if(!sequencePlaying||!sequenceLoopEnabled||sequenceScheduleTimer)return;
- const ac=ctx(),ahead=Math.max(.12,Math.min(.45,sequenceCycleDuration*.4));
+ const ac=ctx(),ahead=Math.max(.04,Math.min(.45,sequenceCycleDuration*.4));
  const wait=Math.max(0,(sequenceScheduledUntil-ac.currentTime-ahead)*1000);
  sequenceScheduleTimer=setTimeout(()=>{
   sequenceScheduleTimer=0;
   if(!sequencePlaying||!sequenceLoopEnabled)return;
-  if(sequenceScheduledUntil<ctx().currentTime+.5){
+  if(sequenceScheduledUntil<ctx().currentTime+ahead+.04){
    const nextStart=sequenceScheduledUntil;
    try{scheduleSequenceCycle(nextStart,sequenceCycleIndex+1)}catch(e){sequenceLoopEnabled=false;renderSequence();message('Could not continue loop',e.message||'The next chain could not be scheduled.');return}
   }
