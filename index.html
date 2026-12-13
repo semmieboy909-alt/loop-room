@@ -135,7 +135,7 @@ function status(msg,live=false){$('statusText').textContent=msg;$('statusDot').c
 function message(title,text){$('messageTitle').textContent=title;$('messageText').textContent=text;$('messageOverlay').classList.add('show')}
 $('messageClose').onclick=()=>$('messageOverlay').classList.remove('show');
 function buttons(){$('undoBtn').disabled=!history.length;$('redoBtn').disabled=!future.length;$('trackPlay').disabled=!sourceBuffer;$('addCue').disabled=!sourceBuffer;$('autosetBtn').disabled=!sourceBuffer;$('exportPad').disabled=!sourceBuffer||!pads[selectedPad];$('deletePads').disabled=!pads.some(Boolean)}
-function stateSnapshot(){return{pads:pads.map(p=>p?{...p,cache:null}:null),sequence:sequenceSteps.map(step=>({...step}))}}
+function stateSnapshot(){return{pads:pads.map(p=>p?{...p,cache:null,loopCache:null}:null),sequence:sequenceSteps.map(step=>({...step}))}}
 function saveHistory(){history.push(stateSnapshot());if(history.length>30)history.shift();future=[];buttons()}
 function undo(){if(!history.length)return;future.push(stateSnapshot());const prev=history.pop();pads=prev.pads;sequenceSteps=prev.sequence||[];selectedSet.clear();renderAll();toast('Undo')}
 function redo(){if(!future.length)return;history.push(stateSnapshot());const next=future.pop();pads=next.pads;sequenceSteps=next.sequence||[];selectedSet.clear();renderAll();toast('Redo')}
@@ -241,14 +241,14 @@ $('trackPlay').onclick=toggleTrack;$('loadTrack').onclick=()=>$('audioFile').cli
 function findNextEmpty(from=0){for(let n=0;n<32;n++){const i=(from+n)%32;if(!pads[i])return i}return-1}
 function copySelectedPad(){
  const pad=pads[selectedPad];if(!pad)return toast('Select a loaded pad first');
- copiedPad={...pad,cache:null,favorite:false};
+ copiedPad={...pad,cache:null,loopCache:null,favorite:false};
  $('pastePad').disabled=false;toast('Copied PAD '+String(selectedPad+1).padStart(2,'0'));
 }
 function pasteCopiedPad(){
  if(!copiedPad)return toast('Copy a pad first');
  let target=findNextEmpty(selectedPad+1);if(target<0)target=findNextEmpty(0);
  if(target<0)return toast('All 32 pads are full');
- saveHistory();pads[target]={...copiedPad,cache:null,favorite:false};
+ saveHistory();pads[target]={...copiedPad,cache:null,loopCache:null,favorite:false};
  selectedPad=target;selectedSet.clear();padSelectMode=false;
  renderAll();status('Duplicated cue into PAD '+String(target+1).padStart(2,'0'),true);
  toast('Pasted as PAD '+String(target+1).padStart(2,'0'));
