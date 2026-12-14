@@ -437,14 +437,14 @@ $('pianoMode').onclick=()=>{keyboardMode=!keyboardMode;$('pianoMode').classList.
 $('triggerMode').onclick=()=>{holdMode=!holdMode;$('triggerMode').textContent=holdMode?'HOLD':'TRIG';$('triggerMode').classList.toggle('active',holdMode);toast(holdMode?'Hold mode':'Trigger mode')};
 $('voiceMode').onclick=()=>{mono=!mono;$('voiceMode').textContent=mono?'MONO':'POLY';$('voiceMode').classList.toggle('active',mono)};
 $('loopBtn').onclick=()=>{loopEnabled=!loopEnabled;$('loopBtn').textContent=loopEnabled?'LOOP ON':'LOOP OFF';$('loopBtn').classList.toggle('active',loopEnabled)};
-$('syncBtn').onclick=()=>{syncEnabled=!syncEnabled;$('syncBtn').classList.toggle('active',syncEnabled);pads.forEach(p=>{if(p)p.cache=null});toast(syncEnabled?'BPM sync enabled':'BPM sync disabled')};
+$('syncBtn').onclick=()=>{syncEnabled=!syncEnabled;$('syncBtn').classList.toggle('active',syncEnabled);pads.forEach(p=>{if(p)p.cache=null});queueSaveSession();toast(syncEnabled?'BPM sync enabled':'BPM sync disabled')};
 $('sourceBpm').onchange=()=>{const v=clamp(Number($('sourceBpm').value)||100,40,240);$('sourceBpm').value=v.toFixed(2);pads.forEach(p=>{if(p)p.cache=null});renderWave();};
 $('projectBpm').onchange=()=>{const v=clamp(Number($('projectBpm').value)||100,40,240);$('projectBpm').value=v.toFixed(2);pads.forEach(p=>{if(p)p.cache=null});};
 function sampleScore(start,len){const[mn,mx,tone]=getPeakRange(start,Math.min(sourceBuffer.duration,start+len)),rms=Math.max(Math.abs(mn),Math.abs(mx)),nov=getPeakRange(start,start+Math.min(.08,len))[2];return rms*.55+tone*.3+nov*.15}
 function buildAutoset(mode){const beat=beatSeconds(),len=Math.min(cueLengthSeconds(),sourceBuffer.duration),maxStart=Math.max(0,sourceBuffer.duration-len),keep=pads.map(p=>p&&p.favorite?{...p,cache:null}:null),slots=Array.from({length:32},(_,i)=>i).filter(i=>!keep[i]),positions=[];if(mode==='slicer'){for(let i=0;i<32;i++){const t=playhead+i*len;if(t<=maxStart)positions.push(t)}}else if(mode==='random'){const total=Math.max(1,Math.floor(maxStart/beat)+1),used=new Set();while(positions.length<Math.min(32,total)){const n=Math.floor(Math.random()*total);if(!used.has(n)){used.add(n);positions.push(n*beat)}}positions.sort((a,b)=>a-b)}else if(mode==='key'){const base=pads[selectedPad]||{start:playhead};return{slots,positions:slots.map(()=>base.start),keep,mode}}else{const candidates=[];for(let t=0;t<=maxStart;t+=beat/2)candidates.push({t,score:sampleScore(t,len)});candidates.sort((a,b)=>b.score-a.score);const chosen=[];for(const c of candidates){if(chosen.length>=slots.length)break;if(chosen.every(x=>Math.abs(x.t-c.t)>Math.max(len*.72,beat*2)))chosen.push(c)}if(chosen.length<slots.length){for(const c of candidates){if(chosen.length>=slots.length)break;if(!chosen.some(x=>x.t===c.t))chosen.push(c)}}positions.push(...chosen.slice(0,slots.length).map(x=>x.t).sort((a,b)=>a-b))}return{slots,positions,keep,mode}}
 function autoset(mode){if(!sourceBuffer)return;saveHistory();const z=buildAutoset(mode);pads=z.keep;for(let n=0;n<z.slots.length;n++){const i=z.slots[n],start=z.positions[n];if(start===undefined)break;const len=Math.min(cueLengthSeconds(),sourceBuffer.duration-start),p={start,end:start+len,...DEFAULT,cache:null};if(mode==='key')p.pitch=-12+Math.round(n*24/Math.max(1,z.slots.length-1));pads[i]=p}selectedPad=pads.findIndex(Boolean);if(selectedPad<0)selectedPad=0;selectedSet.clear();renderAll();status('Autoset: '+mode+' · '+pads.filter(Boolean).length+' cues',true);toast(mode==='find'?'Find Samples finished':mode==='slicer'?'Slicer cues created':mode==='random'?'Random cues created':'Key Shift Pad created')}
 let autosetMode='find';$('autosetBtn').onclick=()=>autoset(autosetMode);$('autosetArrow').onclick=()=>$('autosetMenu').classList.toggle('show');$('autosetMenu').querySelectorAll('[data-auto]').forEach(b=>b.onclick=()=>{autosetMode=b.dataset.auto;$('autosetBtn').textContent=b.textContent.split(' —')[0];$('autosetMenu').classList.remove('show')});document.addEventListener('pointerdown',e=>{if(!$('autosetMenu').contains(e.target)&&e.target!==$('autosetArrow'))$('autosetMenu').classList.remove('show')});
-function updatePadParam(name,value){const p=currentPad();if(!p){DEFAULT[name]=value;return}p[name]=value;if(name==='pitch'||name==='stretch'||name==='reverse'){p.cache=null;p.loopCache=null}renderControls();renderPads()}
+function updatePadParam(name,value){const p=currentPad();if(!p){DEFAULT[name]=value;return}p[name]=value;if(name==='pitch'||name==='stretch'||name==='reverse'){p.cache=null;p.rawCache=null;p.loopCache=null}renderControls();renderPads();queueSaveSession()}
 function knobNorm(name,v){if(name==='filter')return Math.log(v/200)/Math.log(100);if(name==='level')return v;return v/2}
 function knobValue(name,n){if(name==='filter')return 200*Math.pow(100,n);if(name==='level')return n;return n*2}
 document.querySelectorAll('[data-knob]').forEach(btn=>{const name=btn.dataset.knob;let active=null;btn.onpointerdown=e=>{const p=currentPad()||DEFAULT;active={y:e.clientY,value:p[name]};btn.setPointerCapture(e.pointerId);e.preventDefault()};btn.onpointermove=e=>{if(!active)return;const n=clamp(knobNorm(name,active.value)+(active.y-e.clientY)/115,0,1);updatePadParam(name,knobValue(name,n))};btn.onpointerup=()=>active=null;btn.onpointercancel=()=>active=null});
@@ -452,7 +452,7 @@ $('timeStretch').onchange=()=>updatePadParam('stretch',clamp(Number($('timeStret
 $('stretchDown').onclick=()=>{$('timeStretch').value=clamp(Number($('timeStretch').value)-1,-50,50);$('timeStretch').dispatchEvent(new Event('change'))};$('stretchUp').onclick=()=>{$('timeStretch').value=clamp(Number($('timeStretch').value)+1,-50,50);$('timeStretch').dispatchEvent(new Event('change'))};$('pitchDown').onclick=()=>{$('keyShift').value=clamp(Number($('keyShift').value)-1,-24,24);$('keyShift').dispatchEvent(new Event('change'))};$('pitchUp').onclick=()=>{$('keyShift').value=clamp(Number($('keyShift').value)+1,-24,24);$('keyShift').dispatchEvent(new Event('change'))};
 $('reverseBtn').onclick=()=>updatePadParam('reverse',!((currentPad()||DEFAULT).reverse));$('favoriteBtn').onclick=()=>updatePadParam('favorite',!((currentPad()||DEFAULT).favorite));
 function openOptions(){$('dialogBody').innerHTML='<div class="dialogrow"><span>Beat snap when setting cue points</span><input id="optSnap" type="checkbox" '+(snapEnabled?'checked':'')+'></div><div class="dialogrow"><span>Auto-play new cues</span><input id="optAuto" type="checkbox" '+(autoPlayNew?'checked':'')+'></div><div class="dialogrow"><span>Loop cues by default</span><input id="optLoop" type="checkbox" '+(loopEnabled?'checked':'')+'></div><div class="dialogrow"><span>Master output</span><input id="optMaster" type="range" min="0" max="100" value="'+Math.round(masterLevel*100)+'"></div><div class="dialogrow"><span>Cue length</span><select id="cueLength"><option value="0.0625">1/16 beat</option><option value="0.125">1/8 beat</option><option value="0.25">1/4 beat</option><option value="0.5">1/2 beat</option><option value="1">1 beat</option><option value="2">2 beats</option><option value="4">4 beats</option><option value="8">8 beats</option><option value="16">16 beats</option></select></div><p>Audio is processed locally in your browser. The stretch engine loads from jsDelivr and needs an internet connection.</p>';$('dialogOverlay').classList.add('show');$('cueLength').value=String(cueLengthBeats)}
-$('optionsBtn').onclick=openOptions;$('dialogClose').onclick=()=>$('dialogOverlay').classList.remove('show');$('dialogSave').onclick=()=>{snapEnabled=$('optSnap').checked;autoPlayNew=$('optAuto').checked;loopEnabled=$('optLoop').checked;masterLevel=Number($('optMaster').value)/100;cueLengthBeats=Number($('cueLength').value);$('loopBtn').textContent=loopEnabled?'LOOP ON':'LOOP OFF';$('loopBtn').classList.toggle('active',loopEnabled);$('dialogOverlay').classList.remove('show');toast('Options saved')};
+$('optionsBtn').onclick=openOptions;$('dialogClose').onclick=()=>$('dialogOverlay').classList.remove('show');$('dialogSave').onclick=()=>{snapEnabled=$('optSnap').checked;autoPlayNew=$('optAuto').checked;loopEnabled=$('optLoop').checked;masterLevel=Number($('optMaster').value)/100;cueLengthBeats=Number($('cueLength').value);$('loopBtn').textContent=loopEnabled?'LOOP ON':'LOOP OFF';$('loopBtn').classList.toggle('active',loopEnabled);$('dialogOverlay').classList.remove('show');queueSaveSession();toast('Options saved')};
 function minWaveSpan(){return sourceBuffer?Math.min(sourceBuffer.duration,Math.max(.008,64/sourceBuffer.sampleRate)):.008}
 function setWaveView(span,anchorTime,anchorFraction=.5){
  if(!sourceBuffer)return;
@@ -546,7 +546,7 @@ $('overview').onpointermove=e=>{if(overviewDrag===e.pointerId)moveOverviewTo(e.c
 $('overview').onpointerup=e=>{if(overviewDrag===e.pointerId)overviewDrag=null};
 $('overview').onpointercancel=()=>{overviewDrag=null};
 $('sourceBpm').onchange=()=>{const v=clamp(Number($('sourceBpm').value)||100,40,240);$('sourceBpm').value=v.toFixed(2);pads.forEach(p=>{if(p)p.cache=null});renderWave();};$('projectBpm').onchange=()=>{const v=clamp(Number($('projectBpm').value)||100,40,240);$('projectBpm').value=v.toFixed(2);pads.forEach(p=>{if(p)p.cache=null});};$('sourceBpm').addEventListener('change',syncEffectsGraph);$('projectBpm').addEventListener('change',syncEffectsGraph);$('sourceKey').onchange=()=>toast('Track key: '+($('sourceKey').value||'unknown'));
-$('audioFile').onchange=async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;stopSequence();stopAllPads();sequenceSteps=[];if(trackNode){trackNode.stop();trackNode=null}status('Decoding audio…');$('trackName').textContent=file.name;try{const ac=ctx();await ac.resume();const ab=await file.arrayBuffer();sourceBuffer=await ac.decodeAudioData(ab.slice(0));analyzeAudio(sourceBuffer);const bpm=estimateBpm(sourceBuffer);$('sourceBpm').value=bpm.toFixed(2);$('projectBpm').value=bpm.toFixed(2);$('trackMeta').textContent=fmt(sourceBuffer.duration,false)+' · '+sourceBuffer.numberOfChannels+' ch · '+Math.round(sourceBuffer.sampleRate/1000)+' kHz';pads=Array(32).fill(null);selectedPad=0;selectedSet.clear();playhead=0;view={start:0,span:sourceBuffer.duration};renderAll();status('Track loaded · BPM estimate '+bpm.toFixed(2),true);toast('Sample loaded. Tap waveform, then tap an empty pad.')}catch(err){console.error(err);sourceBuffer=null;message('Could not load audio',err.message);status('Audio load failed')}e.target.value=''};
+$('audioFile').onchange=async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;stopSequence();stopAllPads();sequenceSteps=[];if(trackNode){trackNode.stop();trackNode=null}status('Decoding audio…');$('trackName').textContent=file.name;try{const ac=ctx();await ac.resume();const ab=await file.arrayBuffer();sourceFileBytes=ab.slice(0);sourceAssetId=makeProjectId();trackFileName=file.name;try{await dbPut('tracks',{id:sourceAssetId,name:file.name,bytes:sourceFileBytes.slice(0)})}catch(storageError){console.warn('LOOP ROOM could not cache source track:',storageError);sourceAssetId=null;toast('Track loaded; local session restore may not include its audio')};activeProjectId=null;sourceBuffer=await ac.decodeAudioData(ab.slice(0));analyzeAudio(sourceBuffer);const bpm=estimateBpm(sourceBuffer);$('sourceBpm').value=bpm.toFixed(2);$('projectBpm').value=bpm.toFixed(2);$('trackMeta').textContent=fmt(sourceBuffer.duration,false)+' · '+sourceBuffer.numberOfChannels+' ch · '+Math.round(sourceBuffer.sampleRate/1000)+' kHz';pads=Array(32).fill(null);selectedPad=0;selectedSet.clear();playhead=0;view={start:0,span:sourceBuffer.duration};renderAll();queueSaveSession();status('Track loaded · BPM estimate '+bpm.toFixed(2),true);toast('Sample loaded. Tap waveform, then tap an empty pad.')}catch(err){console.error(err);sourceBuffer=null;message('Could not load audio',err.message);status('Audio load failed')}e.target.value=''};
 $('exportPad').onclick=async()=>{const p=currentPad();if(!p)return;status('Rendering selected cue for export…');try{const b=await loadPadBuffer(p),blob=wavBlob(b),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='loop-room-pad-'+String(selectedPad+1).padStart(2,'0')+'.wav';a.click();URL.revokeObjectURL(url);status('Pad exported',true)}catch(e){message('Export failed',e.message)}};
 function wavBlob(buffer){const ch=buffer.numberOfChannels,sr=buffer.sampleRate,n=buffer.length,bytes=2,block=ch*bytes,size=n*block,ab=new ArrayBuffer(44+size),v=new DataView(ab),write=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};write(0,'RIFF');v.setUint32(4,36+size,true);write(8,'WAVE');write(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,ch,true);v.setUint32(24,sr,true);v.setUint32(28,sr*block,true);v.setUint16(32,block,true);v.setUint16(34,16,true);write(36,'data');v.setUint32(40,size,true);let o=44;for(let i=0;i<n;i++)for(let c=0;c<ch;c++){const x=clamp(buffer.getChannelData(c)[i],-1,1);v.setInt16(o,x<0?x*32768:x*32767,true);o+=2}return new Blob([ab],{type:'audio/wav'})}
 window.addEventListener('keydown',e=>{if(e.target.matches('input,select,textarea'))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='c'){e.preventDefault();copySelectedPad();return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='v'){e.preventDefault();pasteCopiedPad();return}if(e.code==='Backquote'||e.code==='Space'){e.preventDefault();toggleTrack();return}if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();$('deletePads').click();return}if(e.key==='+'||e.key==='='){zoom(1.5);return}if(e.key==='-'){zoom(1/1.5);return}if(!keyboardMode)return;const i=HOTKEYS.indexOf(e.key.toUpperCase());if(i>=0&&pads[i])playPad(i)});
@@ -842,5 +842,149 @@ async function playSequence(){
 $('sequencePlay').onclick=()=>playSequence();
 $('sequenceStop').onclick=stopSequence();
 
-function renderInitial(){renderPads();renderWave();renderControls();renderSequence();updateFxButtons();buttons()}window.addEventListener('resize',()=>{if(sourceBuffer)renderWave()});renderInitial();
+function openLoopRoomDb(){
+ if(appDbPromise)return appDbPromise;
+ appDbPromise=new Promise((resolve,reject)=>{
+  if(!('indexedDB'in window)){reject(new Error('Local project storage is unavailable in this browser.'));return}
+  const request=indexedDB.open('loop-room-local',1);
+  request.onupgradeneeded=()=>{
+   const db=request.result;
+   if(!db.objectStoreNames.contains('settings'))db.createObjectStore('settings',{keyPath:'id'});
+   if(!db.objectStoreNames.contains('tracks'))db.createObjectStore('tracks',{keyPath:'id'});
+   if(!db.objectStoreNames.contains('projects'))db.createObjectStore('projects',{keyPath:'id'});
+  };
+  request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error||new Error('Could not open local project storage.'));
+ });
+ return appDbPromise;
+}
+async function dbGet(store,key){
+ const db=await openLoopRoomDb();
+ return new Promise((resolve,reject)=>{const tx=db.transaction(store,'readonly'),request=tx.objectStore(store).get(key);request.onsuccess=()=>resolve(request.result||null);request.onerror=()=>reject(request.error)});
+}
+async function dbPut(store,value){
+ const db=await openLoopRoomDb();
+ return new Promise((resolve,reject)=>{const tx=db.transaction(store,'readwrite');tx.objectStore(store).put(value);tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('Storage write was cancelled'))});
+}
+async function dbGetAll(store){
+ const db=await openLoopRoomDb();
+ return new Promise((resolve,reject)=>{const tx=db.transaction(store,'readonly'),request=tx.objectStore(store).getAll();request.onsuccess=()=>resolve(request.result||[]);request.onerror=()=>reject(request.error)});
+}
+async function dbDelete(store,key){
+ const db=await openLoopRoomDb();
+ return new Promise((resolve,reject)=>{const tx=db.transaction(store,'readwrite');tx.objectStore(store).delete(key);tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error)});
+}
+function makeProjectId(){return'lr-'+Date.now()+'-'+Math.random().toString(36).slice(2,9)}
+function captureProjectState(){
+ return{
+  version:APP_VERSION,trackAssetId:sourceAssetId,trackName:trackFileName,activeProjectId,
+  sourceBpm:Number($('sourceBpm').value)||100,projectBpm:Number($('projectBpm').value)||100,sourceKey:$('sourceKey').value||'',
+  syncEnabled,mono,holdMode,loopEnabled,keyboardMode,snapEnabled,autoPlayNew,masterLevel,cueLengthBeats,
+  selectedPad,playhead,sequenceLoopEnabled,
+  pads:pads.map(p=>p?{start:p.start,end:p.end,level:p.level,filter:p.filter,attack:p.attack,release:p.release,stretch:p.stretch,pitch:p.pitch,reverse:!!p.reverse,favorite:!!p.favorite}:null),
+  sequenceSteps:sequenceSteps.map(step=>({id:step.id,pad:step.pad,repeats:step.repeats})),
+  delayEnabled,reverbEnabled,delayDivision:$('delayDivision').value,delayFeedback:$('delayFeedback').value,delayWet:$('delayWet').value,
+  reverbSize:$('reverbSize').value,reverbWet:$('reverbWet').value
+ };
+}
+async function saveCurrentSessionNow(){
+ if(isRestoringProject)return;
+ await dbPut('settings',{id:'lastSession',state:captureProjectState(),updatedAt:Date.now()});
+}
+function queueSaveSession(){
+ if(!appRestored||isRestoringProject)return;
+ clearTimeout(persistTimer);
+ persistTimer=setTimeout(()=>saveCurrentSessionNow().catch(e=>{console.warn('LOOP ROOM autosave:',e);status('Autosave unavailable — use PROJECTS → SAVE')}),700);
+}
+function formatProjectDate(timestamp){try{return new Date(timestamp).toLocaleString()}catch(e){return''}}
+async function renderProjectList(){
+ const list=$('projectList');list.innerHTML='';
+ try{
+  const projects=(await dbGetAll('projects')).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+  if(!projects.length){const empty=document.createElement('div');empty.className='project-empty';empty.textContent='No saved projects yet. Load a track, create pads, then save your first project.';list.append(empty);return}
+  for(const project of projects){
+   const row=document.createElement('div');row.className='project-row';
+   const title=document.createElement('div');title.className='project-title';title.textContent=project.name||'Untitled project';
+   const date=document.createElement('span');date.className='project-date';date.textContent=formatProjectDate(project.updatedAt||project.createdAt);title.append(date);row.append(title);
+   const open=document.createElement('button');open.textContent='OPEN';open.dataset.action='open';open.dataset.id=project.id;row.append(open);
+   const del=document.createElement('button');del.textContent='DELETE';del.dataset.action='delete';del.dataset.id=project.id;row.append(del);
+   list.append(row);
+  }
+ }catch(e){list.textContent='Local storage error: '+(e.message||e)}
+}
+async function restoreProjectState(state){
+ if(!state)return;
+ isRestoringProject=true;stopSequence();stopAllPads();
+ for(const runtime of stretchRuntimes.values())disposeStretchRuntime(runtime);
+ stretchRuntimes.clear();
+ activeProjectId=state.activeProjectId||null;sourceAssetId=state.trackAssetId||null;trackFileName=state.trackName||'';
+ mono=state.mono!==false;holdMode=!!state.holdMode;loopEnabled=state.loopEnabled!==false;syncEnabled=state.syncEnabled!==false;
+ keyboardMode=!!state.keyboardMode;snapEnabled=state.snapEnabled!==false;autoPlayNew=state.autoPlayNew!==false;
+ masterLevel=Number.isFinite(state.masterLevel)?state.masterLevel:.9;cueLengthBeats=Number(state.cueLengthBeats)||4;
+ selectedPad=clamp(Number(state.selectedPad)||0,0,31);playhead=Math.max(0,Number(state.playhead)||0);sequenceLoopEnabled=!!state.sequenceLoopEnabled;
+ pads=Array.from({length:32},(_,i)=>state.pads?.[i]?{...DEFAULT,...state.pads[i],cache:null,rawCache:null,loopCache:null}:null);
+ sequenceSteps=(state.sequenceSteps||[]).map((step,i)=>({id:step.id||i+1,pad:clamp(Number(step.pad)||0,0,31),repeats:clamp(Number(step.repeats)||1,1,16)}));
+ nextSequenceId=Math.max(1,...sequenceSteps.map(step=>(Number(step.id)||0)+1));
+ delayEnabled=!!state.delayEnabled;reverbEnabled=!!state.reverbEnabled;
+ $('sourceBpm').value=String(state.sourceBpm||100);$('projectBpm').value=String(state.projectBpm||state.sourceBpm||100);$('sourceKey').value=state.sourceKey||'';
+ $('voiceMode').textContent=mono?'MONO':'POLY';$('voiceMode').classList.toggle('active',mono);
+ $('triggerMode').textContent=holdMode?'HOLD':'TRIG';$('triggerMode').classList.toggle('active',holdMode);
+ $('syncBtn').classList.toggle('active',syncEnabled);$('loopBtn').textContent=loopEnabled?'LOOP ON':'LOOP OFF';$('loopBtn').classList.toggle('active',loopEnabled);
+ $('delayDivision').value=state.delayDivision||'1';$('delayFeedback').value=state.delayFeedback??28;$('delayWet').value=state.delayWet??24;
+ $('reverbSize').value=state.reverbSize||'1.8';$('reverbWet').value=state.reverbWet??22;updateFxButtons();
+ sourceBuffer=null;sourceFileBytes=null;peaks=null;
+ if(state.trackAssetId){
+  const asset=await dbGet('tracks',state.trackAssetId);
+  if(asset?.bytes){
+   const bytes=asset.bytes instanceof ArrayBuffer?asset.bytes.slice(0):asset.bytes.buffer.slice(0);
+   sourceFileBytes=bytes;trackFileName=asset.name||trackFileName;sourceBuffer=await ctx().decodeAudioData(bytes.slice(0));analyzeAudio(sourceBuffer);
+   $('trackName').textContent=trackFileName;$('trackMeta').textContent=fmt(sourceBuffer.duration,false)+' · '+sourceBuffer.numberOfChannels+' ch · '+Math.round(sourceBuffer.sampleRate/1000)+' kHz';
+   playhead=clamp(playhead,0,sourceBuffer.duration);view={start:0,span:sourceBuffer.duration};
+  }else{sourceAssetId=null;trackFileName='';$('trackName').textContent='No sample loaded';$('trackMeta').textContent='Choose a track from your phone'}
+ }else{$('trackName').textContent='No sample loaded';$('trackMeta').textContent='Choose a track from your phone'}
+ renderAll();renderControls();isRestoringProject=false;
+}
+async function restoreLastSession(){
+ try{const saved=await dbGet('settings','lastSession');if(saved?.state)await restoreProjectState(saved.state)}
+ catch(e){console.warn('LOOP ROOM session restore:',e);toast('Could not restore the last session')}
+ appRestored=true;
+ try{await navigator.storage?.persist?.()}catch(e){}
+}
+$('projectBtn').onclick=async()=>{
+ $('projectName').value=trackFileName?trackFileName.replace(/\.[^.]+$/,''):'My LOOP ROOM project';
+ $('projectsOverlay').classList.add('show');await renderProjectList();
+};
+$('projectClose').onclick=()=>$('projectsOverlay').classList.remove('show');
+$('projectSave').onclick=async()=>{
+ const name=$('projectName').value.trim()||'Untitled project',now=Date.now(),id=activeProjectId||makeProjectId();
+ try{
+  const existing=await dbGet('projects',id);activeProjectId=id;
+  await dbPut('projects',{id,name,state:captureProjectState(),createdAt:existing?.createdAt||now,updatedAt:now});
+  await saveCurrentSessionNow();await renderProjectList();toast('Saved project: '+name);
+ }catch(e){message('Could not save project',e.message||'Local project storage is unavailable.')}
+};
+$('projectList').addEventListener('click',async e=>{
+ const button=e.target.closest('button[data-action]');if(!button)return;const id=button.dataset.id;
+ try{
+  if(button.dataset.action==='delete'){await dbDelete('projects',id);if(activeProjectId===id)activeProjectId=null;await renderProjectList();toast('Project deleted')}
+  else if(button.dataset.action==='open'){
+   const project=await dbGet('projects',id);if(!project)return;
+   await restoreProjectState(project.state);activeProjectId=id;await saveCurrentSessionNow();
+   $('projectsOverlay').classList.remove('show');toast('Opened '+(project.name||'project'));
+  }
+ }catch(err){message('Project action failed',err.message||'Could not access local project storage.')}
+});
+$('projectNew').onclick=async()=>{
+ if(!confirm('Start a new empty project? Save the current project first if you want to keep it.'))return;
+ stopSequence();stopAllPads();for(const runtime of stretchRuntimes.values())disposeStretchRuntime(runtime);stretchRuntimes.clear();
+ activeProjectId=null;sourceBuffer=null;sourceFileBytes=null;sourceAssetId=null;trackFileName='';peaks=null;pads=Array(32).fill(null);sequenceSteps=[];
+ selectedPad=0;selectedSet.clear();playhead=0;view={start:0,span:1};sequenceLoopEnabled=false;
+ $('trackName').textContent='No sample loaded';$('trackMeta').textContent='Choose a track from your phone';
+ $('sourceBpm').value='100';$('projectBpm').value='100';renderAll();await saveCurrentSessionNow();
+ $('projectsOverlay').classList.remove('show');toast('New project ready');
+};
+window.addEventListener('pagehide',()=>{if(appRestored)saveCurrentSessionNow().catch(()=>{})});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')queueSaveSession()});
+
+$('app').addEventListener('input',queueSaveSession,true);$('app').addEventListener('change',queueSaveSession,true);$('app').addEventListener('click',queueSaveSession,true);
+async function bootLoopRoom(){renderPads();renderWave();renderControls();renderSequence();updateFxButtons();buttons();await restoreLastSession();renderAll()}bootLoopRoom();window.addEventListener('resize',()=>{if(sourceBuffer)renderWave()});
 </script></body></html>
