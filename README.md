@@ -44,3 +44,5 @@ The Signalsmith Stretch renderer now reserves render time for the worklet's outp
 
 
 The pitch renderer now adds reflected end-context to avoid cutting the processor's analysis window off at the cue boundary. It also keeps Signalsmith active for a short processing tail beyond the audible cue, then returns only the exact requested cue length. This keeps the pad duration unchanged while preventing the processor's stop transition from affecting the final audible frames.
+
+The v1.4.4 deployment uses a clean workflow run so the Pages artifact is unique to that publication attempt.
