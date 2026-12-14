@@ -136,7 +136,7 @@ function status(msg,live=false){$('statusText').textContent=msg;$('statusDot').c
 function message(title,text){$('messageTitle').textContent=title;$('messageText').textContent=text;$('messageOverlay').classList.add('show')}
 $('messageClose').onclick=()=>$('messageOverlay').classList.remove('show');
 function buttons(){$('undoBtn').disabled=!history.length;$('redoBtn').disabled=!future.length;$('trackPlay').disabled=!sourceBuffer;$('addCue').disabled=!sourceBuffer;$('autosetBtn').disabled=!sourceBuffer;$('exportPad').disabled=!sourceBuffer||!pads[selectedPad];$('deletePads').disabled=!pads.some(Boolean)}
-function stateSnapshot(){return{pads:pads.map(p=>p?{...p,cache:null,rawCache:null,loopCache:null}:null),sequence:sequenceSteps.map(step=>({...step}))}}
+function stateSnapshot(){return{pads:pads.map(p=>p?{...p,cache:null,rawCache:null,loopCache:null,renderedLoopCache:null}:null),sequence:sequenceSteps.map(step=>({...step}))}}
 function saveHistory(){history.push(stateSnapshot());if(history.length>30)history.shift();future=[];buttons()}
 function undo(){if(!history.length)return;future.push(stateSnapshot());const prev=history.pop();pads=prev.pads;sequenceSteps=prev.sequence||[];selectedSet.clear();renderAll();toast('Undo')}
 function redo(){if(!future.length)return;history.push(stateSnapshot());const next=future.pop();pads=next.pads;sequenceSteps=next.sequence||[];selectedSet.clear();renderAll();toast('Redo')}
@@ -248,39 +248,7 @@ function disposeStretchRuntime(runtime){
  if(!runtime)return;
  try{runtime.node.disconnect();runtime.filter.disconnect();runtime.gain.disconnect()}catch(e){}
 }
-async function createSequenceStretchRuntime(p,ac=ctx()){
- const raw=getRawPadBuffer(p),input=getPadLoopBuffer(p,raw),channels=input.numberOfChannels;
- const SignalsmithStretch=await loadEngine();
- const node=await SignalsmithStretch(ac,{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[channels]});
- const filter=ac.createBiquadFilter(),gain=ac.createGain();
- filter.type='lowpass';filter.frequency.value=clamp(Number(p.filter)||20000,40,ac.sampleRate*.48);filter.Q.value=.7;
- filter.connect(gain);gain.connect(getEffectsGraph(ac).input);node.connect(filter);
- const channelArrays=[];for(let c=0;c<channels;c++)channelArrays.push(new Float32Array(input.getChannelData(c)));
- const channelTransfers=channelArrays.map(channel=>channel.buffer);
- const acceptedEnd=await node.addBuffers(channelArrays,channelTransfers);
- if(!Number.isFinite(acceptedEnd)||acceptedEnd<=0)throw new Error('Signalsmith did not accept the audio buffers.');
- const latency=await node.latencyDetails();
- return{node,filter,gain,latency,inputDuration:input.duration,channels,context:ac};
-}
-async function preparePadStretchRuntime(index,p,ac=ctx(),loopBoundary=false){
- const key=rawPadKey(p)+'|'+(loopBoundary?'loop':'one-shot');
- let runtime=stretchRuntimes.get(index);
- if(runtime&&runtime.key===key&&runtime.context===ac)return runtime;
- if(runtime)disposeStretchRuntime(runtime);
- const raw=getRawPadBuffer(p),input=loopBoundary?getPadLoopBuffer(p,raw):raw,channels=input.numberOfChannels;
- const SignalsmithStretch=await loadEngine();
- const node=await SignalsmithStretch(ac,{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[channels]});
- const filter=ac.createBiquadFilter(),gain=ac.createGain(),fx=getEffectsGraph(ac);
- filter.type='lowpass';filter.frequency.value=clamp(Number(p.filter)||20000,40,ac.sampleRate*.48);filter.Q.value=.7;
- filter.connect(gain);gain.connect(fx.input);node.connect(filter);
- const channelArrays=[];for(let c=0;c<channels;c++)channelArrays.push(new Float32Array(input.getChannelData(c)));
- const channelTransfers=channelArrays.map(channel=>channel.buffer);
- const acceptedEnd=await node.addBuffers(channelArrays,channelTransfers);
- if(!Number.isFinite(acceptedEnd)||acceptedEnd<=0)throw new Error('Signalsmith did not accept the audio buffers.');
- const latency=await node.latencyDetails();
- runtime={index,key,context:ac,node,filter,gain,latency,inputDuration:input.duration,channels};
- stretchRuntimes.set(index,runtime);return runtime;
-}
+
 function setVoiceEnvelope(gain,level,when,attack=0){
  gain.gain.cancelScheduledValues(when);gain.gain.setValueAtTime(0,when);
  gain.gain.linearRampToValueAtTime(clamp(level,0,1),when+Math.max(.003,Math.min(.04,Number(attack)||.003)));
@@ -893,7 +861,7 @@ async function restoreProjectState(state){
  keyboardMode=!!state.keyboardMode;snapEnabled=state.snapEnabled!==false;autoPlayNew=state.autoPlayNew!==false;
  masterLevel=Number.isFinite(state.masterLevel)?state.masterLevel:.9;cueLengthBeats=Number(state.cueLengthBeats)||4;
  selectedPad=clamp(Number(state.selectedPad)||0,0,31);playhead=Math.max(0,Number(state.playhead)||0);sequenceLoopEnabled=!!state.sequenceLoopEnabled;
- pads=Array.from({length:32},(_,i)=>state.pads?.[i]?{...DEFAULT,...state.pads[i],cache:null,rawCache:null,loopCache:null}:null);
+ pads=Array.from({length:32},(_,i)=>state.pads?.[i]?{...DEFAULT,...state.pads[i],cache:null,rawCache:null,loopCache:null,renderedLoopCache:null}:null);
  sequenceSteps=(state.sequenceSteps||[]).map((step,i)=>({id:step.id||i+1,pad:clamp(Number(step.pad)||0,0,31),repeats:clamp(Number(step.repeats)||1,1,16)}));
  nextSequenceId=Math.max(1,...sequenceSteps.map(step=>(Number(step.id)||0)+1));
  delayEnabled=!!state.delayEnabled;reverbEnabled=!!state.reverbEnabled;
