@@ -269,6 +269,50 @@ function renderControls(){const p=currentPad()||DEFAULT;for(const name of ['leve
 function renderAll(){renderPads();renderWave();renderControls();renderSequence();buttons()}
 function createCueAt(index,start){if(!sourceBuffer)return message('Load a track first','Choose an audio file before creating cue points.');if(snapEnabled)start=Math.round(start/beatSeconds())*beatSeconds();const len=cueLengthSeconds(),a=clamp(start,0,Math.max(0,sourceBuffer.duration-MINLEN)),b=clamp(a+len,a+MINLEN,sourceBuffer.duration);saveHistory();pads[index]={start:a,end:b,...DEFAULT,cache:null};selectedPad=index;selectedSet.clear();renderAll();status('Cue '+String(index+1).padStart(2,'0')+' set at '+fmt(a));if(autoPlayNew)playPad(index)}
 function padClick(i){if(padSelectMode){selectedSet.has(i)?selectedSet.delete(i):selectedSet.add(i);selectedPad=i;renderPads();return}if(!pads[i]){createCueAt(i,playhead);return}selectedPad=i;renderControls();renderWave();renderPads();playPad(i)}
+function getPadPlaybackSpec(p){
+ const sr=sourceBuffer.sampleRate,start=clamp(Number(p.start)||0,0,sourceBuffer.duration),end=clamp(Number(p.end)||sourceBuffer.duration,start+MINLEN,sourceBuffer.duration);
+ const from=clamp(Math.floor(start*sr),0,sourceBuffer.length-1),to=clamp(Math.floor(end*sr),from+1,sourceBuffer.length);
+ const inputDuration=(to-from)/sr,sourceBpm=clamp(Number($('sourceBpm').value)||100,40,240),projectBpm=clamp(Number($('projectBpm').value)||sourceBpm,40,240);
+ const bpmRate=syncEnabled?projectBpm/sourceBpm:1,stretchRate=100/(100+clamp(Number(p.stretch)||0,-50,50)),rate=clamp(bpmRate*stretchRate,.5,2),pitch=clamp(Number(p.pitch)||0,-24,24);
+ return{start,end,from,to,inputDuration,rate,pitch,needsStretch:Math.abs(rate-1)>.0001||Math.abs(pitch)>.001};
+}
+function rawPadKey(p){
+ const spec=getPadPlaybackSpec(p);return[sourceAssetId||trackFileName,sourceBuffer.sampleRate,spec.from,spec.to,!!p.reverse].join('|');
+}
+function getRawPadBuffer(p){
+ const key=rawPadKey(p);if(p.rawCache?.key===key)return p.rawCache.buffer;
+ const spec=getPadPlaybackSpec(p),channels=Math.min(2,sourceBuffer.numberOfChannels),buffer=ctx().createBuffer(channels,spec.to-spec.from,sourceBuffer.sampleRate);
+ for(let c=0;c<channels;c++){
+  const source=sourceBuffer.getChannelData(c).subarray(spec.from,spec.to),target=buffer.getChannelData(c);
+  if(p.reverse){for(let i=0;i<source.length;i++)target[i]=source[source.length-1-i]}else target.set(source);
+ }
+ p.rawCache={key,buffer};return buffer;
+}
+function disposeStretchRuntime(runtime){
+ if(!runtime)return;
+ try{runtime.node.disconnect();runtime.filter.disconnect();runtime.gain.disconnect()}catch(e){}
+}
+async function preparePadStretchRuntime(index,p,ac=ctx(),loopBoundary=false){
+ const key=rawPadKey(p)+'|'+(loopBoundary?'loop':'one-shot');
+ let runtime=stretchRuntimes.get(index);
+ if(runtime&&runtime.key===key&&runtime.context===ac)return runtime;
+ if(runtime)disposeStretchRuntime(runtime);
+ const raw=getRawPadBuffer(p),input=loopBoundary?getPadLoopBuffer(p,raw):raw,channels=input.numberOfChannels;
+ const SignalsmithStretch=await loadEngine();
+ const node=await SignalsmithStretch(ac,{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[channels]});
+ const filter=ac.createBiquadFilter(),gain=ac.createGain(),fx=getEffectsGraph(ac);
+ filter.type='lowpass';filter.frequency.value=clamp(Number(p.filter)||20000,40,ac.sampleRate*.48);filter.Q.value=.7;
+ filter.connect(gain);gain.connect(fx.input);node.connect(filter);
+ const channelArrays=[];for(let c=0;c<channels;c++)channelArrays.push(new Float32Array(input.getChannelData(c)));
+ await node.addBuffers(channelArrays);
+ const latency=await node.latencyDetails();
+ runtime={index,key,context:ac,node,filter,gain,latency,inputDuration:input.duration,channels};
+ stretchRuntimes.set(index,runtime);return runtime;
+}
+function setVoiceEnvelope(gain,level,when,attack=0){
+ gain.gain.cancelScheduledValues(when);gain.gain.setValueAtTime(0,when);
+ gain.gain.linearRampToValueAtTime(clamp(level,0,1),when+Math.max(.003,Math.min(.04,Number(attack)||.003)));
+}
 async function loadPadBuffer(p){
  // All cue coordinates remain tied to the original source file.
  // Rate controls duration; semitones controls pitch independently.
@@ -315,84 +359,59 @@ async function loadPadBuffer(p){
  return out;
 }
 async function playPad(i){
- const p=pads[i];if(!p||!sourceBuffer)return;
- if(mono)for(const k of [...activeVoices.keys()])if(k!==i)stopPad(k);
+ const p=pads[i];if(!p||!sourceBuffer||padPending.has(i))return;
  if(activeVoices.has(i)){stopPad(i);return}
- status('Preparing pad '+String(i+1).padStart(2,'0')+'…');
+ if(mono)for(const k of [...activeVoices.keys()])if(k!==i)stopPad(k);
+ padPending.add(i);status('Preparing PAD '+String(i+1).padStart(2,'0')+'…');
  try{
-  const ac=ctx();await ac.resume();
-  const sr=sourceBuffer.sampleRate,ch=Math.min(2,sourceBuffer.numberOfChannels);
-  const sourceStart=clamp(Number(p.start)||0,0,sourceBuffer.duration);
-  const sourceEnd=clamp(Number(p.end)||sourceBuffer.duration,sourceStart+MINLEN,sourceBuffer.duration);
-  const from=clamp(Math.floor(sourceStart*sr),0,sourceBuffer.length-1);
-  const to=clamp(Math.floor(sourceEnd*sr),from+1,sourceBuffer.length);
-  const frames=to-from,inputDuration=frames/sr;
-  const sourceBpm=clamp(Number($('sourceBpm').value)||100,40,240);
-  const projectBpm=clamp(Number($('projectBpm').value)||sourceBpm,40,240);
-  const bpmRate=syncEnabled?projectBpm/sourceBpm:1;
-  const stretchRate=100/(100+clamp(Number(p.stretch)||0,-50,50));
-  const playbackRate=clamp(bpmRate*stretchRate,.5,2);
-  const pitchSemitones=clamp(Number(p.pitch)||0,-24,24);
-  const needsStretch=Math.abs(playbackRate-1)>.0001||Math.abs(pitchSemitones)>.001;
-  const filter=ac.createBiquadFilter(),gain=ac.createGain();
-  filter.type='lowpass';filter.frequency.value=p.filter;filter.Q.value=.7;
-  filter.connect(gain);gain.connect(getEffectsGraph(ac).input);
-  const now=ac.currentTime;
-  gain.gain.setValueAtTime(0,now);
-  gain.gain.linearRampToValueAtTime(p.level*masterLevel,now+Math.max(.003,p.attack));
-
-  if(needsStretch){
-   // Use Signalsmith as a live AudioWorklet source for pad playback.
-   // This avoids OfflineAudioContext rendering, which can return a silent
-   // buffer on Android WebView even though the source pad plays normally.
-   const SignalsmithStretch=await loadEngine();
-   const stretch=await SignalsmithStretch(ac,{
-    numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[ch]
-   });
-   const channelArrays=[];
-   for(let c=0;c<ch;c++){
-    const copy=new Float32Array(sourceBuffer.getChannelData(c).subarray(from,to));
-    if(p.reverse)copy.reverse();
-    channelArrays.push(copy);
-   }
-   await stretch.addBuffers(channelArrays,channelArrays.map(channel=>channel.buffer));
-   stretch.connect(filter);
+  const ac=ctx();await ac.resume();const spec=getPadPlaybackSpec(p),peak=clamp((Number(p.level)||0)*masterLevel,0,1),when=ac.currentTime+.012;
+  if(spec.needsStretch){
+   const runtime=await preparePadStretchRuntime(i,p,ac,loopEnabled);
+   runtime.filter.frequency.setTargetAtTime(clamp(Number(p.filter)||20000,40,ac.sampleRate*.48),ac.currentTime,.008);
+   setVoiceEnvelope(runtime.gain,peak,when,p.attack);
    if(loopEnabled){
-    const latency=await stretch.latencyDetails();
-    await stretch.schedule({
-     active:true,input:0,output:ac.currentTime+Math.max(0,Number(latency?.output)||0),
-     rate:playbackRate,semitones:pitchSemitones,
-     loopStart:0,loopEnd:inputDuration
-    });
+    const output=when+Math.max(0,Number(runtime.latency?.output)||0);
+    runtime.node.schedule({active:true,input:0,output,rate:spec.rate,semitones:spec.pitch,loopStart:0,loopEnd:runtime.inputDuration});
    }else{
-    await stretch.start(undefined,0,inputDuration/playbackRate,playbackRate,pitchSemitones);
+    runtime.node.start(undefined,0,spec.inputDuration/spec.rate,spec.rate,spec.pitch);
    }
-   const voice={node:stretch,gain,isStretch:true};
+   const voice={node:runtime.node,gain:runtime.gain,isStretch:true,runtime};
    activeVoices.set(i,voice);
    if(!loopEnabled){
-    const lifeMs=(inputDuration/playbackRate+1.5)*1000;
     voice.cleanupTimer=setTimeout(()=>{
-     if(activeVoices.get(i)===voice){activeVoices.delete(i);try{stretch.disconnect();filter.disconnect();gain.disconnect()}catch(e){}renderPads();status('Ready')}
-    },lifeMs);
+     if(activeVoices.get(i)===voice){activeVoices.delete(i);runtime.gain.gain.setValueAtTime(0,ac.currentTime);renderPads();status('Ready')}
+    },(spec.inputDuration/spec.rate+.25)*1000);
    }
   }else{
-   const buf=await loadPadBuffer(p),node=ac.createBufferSource();
-   node.buffer=loopEnabled?getPadLoopBuffer(p,buf):buf;
-   node.loop=loopEnabled;node.loopStart=0;node.loopEnd=node.buffer.duration;
-   node.connect(filter);node.start();
-   const voice={node,gain,isStretch:false};
-   activeVoices.set(i,voice);
+   const raw=getRawPadBuffer(p),buffer=loopEnabled?getPadLoopBuffer(p,raw):raw,node=ac.createBufferSource(),filter=ac.createBiquadFilter(),gain=ac.createGain();
+   node.buffer=buffer;node.loop=!!loopEnabled;node.loopStart=0;node.loopEnd=buffer.duration;
+   filter.type='lowpass';filter.frequency.value=clamp(Number(p.filter)||20000,40,ac.sampleRate*.48);filter.Q.value=.7;
+   node.connect(filter);filter.connect(gain);gain.connect(getEffectsGraph(ac).input);
+   setVoiceEnvelope(gain,peak,when,p.attack);node.start(when);
+   const voice={node,gain,isStretch:false};activeVoices.set(i,voice);
    node.onended=()=>{if(activeVoices.get(i)===voice){activeVoices.delete(i);renderPads();status('Ready')}};
   }
-  renderPads();status('Playing pad '+String(i+1).padStart(2,'0'),true);
+  renderPads();status('Playing PAD '+String(i+1).padStart(2,'0'),true);
  }catch(e){
   console.error('LOOP ROOM pad playback failed:',e);
-  message('Could not play pad',String(e?.message||e)+' Check AudioWorklet support and try again.');
-  status('Pad processing failed');
- }
+  message('Could not play PAD '+String(i+1).padStart(2,'0'),String(e?.message||e)+' Try tapping once more after the audio engine is ready.');
+  status('Pad playback failed');
+ }finally{padPending.delete(i)}
 }
-function stopPad(i){const v=activeVoices.get(i);if(!v)return;const now=ctx().currentTime,release=(pads[i]?.release||0)+.015;try{v.gain.gain.cancelScheduledValues(now);v.gain.gain.setTargetAtTime(0,now,Math.max(.01,release/4));v.node.stop(now+Math.max(.03,release))}catch(e){}if(v.cleanupTimer)clearTimeout(v.cleanupTimer);setTimeout(()=>{try{v.node.disconnect();v.gain.disconnect()}catch(e){}},Math.max(50,release*1000+50));activeVoices.delete(i);renderPads()}
+function stopPad(i){
+ const voice=activeVoices.get(i);if(!voice)return;
+ const now=ctx().currentTime,release=Math.max(.018,Number(pads[i]?.release)||.12);
+ try{
+  voice.gain.gain.cancelScheduledValues(now);voice.gain.gain.setTargetAtTime(0,now,Math.max(.006,release/5));
+  if(voice.isStretch){
+   const latency=Math.max(0,Number(voice.runtime?.latency?.output)||0);voice.node.stop(now+latency+release);
+  }else voice.node.stop(now+release);
+ }catch(e){}
+ if(voice.cleanupTimer)clearTimeout(voice.cleanupTimer);
+ activeVoices.delete(i);renderPads();
+}
 function stopAllPads(){for(const i of [...activeVoices.keys()])stopPad(i)}
+
 function toggleTrack(){if(!sourceBuffer)return;if(trackNode){trackNode.stop();trackNode=null;cancelAnimationFrame(raf);$('trackPlay').textContent='▶';status('Source stopped');return}stopAllPads();const ac=ctx(),n=ac.createBufferSource();n.buffer=sourceBuffer;n.connect(ac.destination);n.start(0,playhead);trackNode=n;trackOffset=playhead;trackStartedAt=ac.currentTime;$('trackPlay').textContent='Ⅱ';status('Playing source track',true);const tick=()=>{if(!trackNode)return;playhead=Math.min(sourceBuffer.duration,trackOffset+ctx().currentTime-trackStartedAt);renderWave();if(playhead>=sourceBuffer.duration){trackNode=null;$('trackPlay').textContent='▶';status('Track finished');return}raf=requestAnimationFrame(tick)};raf=requestAnimationFrame(tick);n.onended=()=>{if(trackNode===n){trackNode=null;$('trackPlay').textContent='▶';status('Track finished')}}}
 $('trackPlay').onclick=toggleTrack;$('loadTrack').onclick=()=>$('audioFile').click();
 function findNextEmpty(from=0){for(let n=0;n<32;n++){const i=(from+n)%32;if(!pads[i])return i}return-1}
@@ -668,11 +687,9 @@ function makeSeamlessLoopBuffer(input){
  return out;
 }
 function getPadLoopBuffer(p,input){
- const key=p.cache?.key||'';
+ const key=(p.rawCache?.key||rawPadKey(p))+'|loop';
  if(p.loopCache&&p.loopCache.key===key)return p.loopCache.buffer;
- const buffer=makeSeamlessLoopBuffer(input);
- p.loopCache={key,buffer};
- return buffer;
+ const buffer=makeSeamlessLoopBuffer(input);p.loopCache={key,buffer};return buffer;
 }
 function sequenceCrossfade(duration){return Math.min(.008,Math.max(.001,duration*.08))}
 function scheduleSequenceCycle(startAt,cycleIndex){
