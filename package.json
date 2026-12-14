@@ -1,6 +1,6 @@
 {
   "name": "loop-room-android",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,9 +10,11 @@
   },
   "dependencies": {
     "@capacitor/android": "9.2.0",
-    "@capacitor/core": "9.2.0"
+    "@capacitor/core": "9.2.0",
+    "rubberband-wasm": "3.3.0"
   },
   "devDependencies": {
     "@capacitor/cli": "9.2.0"
-  }
+  },
+  "license": "GPL-2.0-only"
 }
