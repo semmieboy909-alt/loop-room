@@ -32,6 +32,12 @@ jobs:
         with:
           node-version: 24
 
+      - name: Read app version
+        id: app_version
+        run: |
+          VERSION="$(node -p "JSON.parse(require('node:fs').readFileSync('package.json','utf8')).version")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -53,26 +59,26 @@ jobs:
         run: test -s android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Name APK for direct phone download
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk LOOP-ROOM-v1.4.3.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk "LOOP-ROOM-v${{ steps.app_version.outputs.version }}.apk"
 
       - name: Keep build artifact
         uses: actions/upload-artifact@v4
         with:
           name: LOOP-ROOM-ANDROID-APK
-          path: LOOP-ROOM-v1.4.3.apk
+          path: LOOP-ROOM-v${{ steps.app_version.outputs.version }}.apk
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: apk-v1.4.3-build-${{ github.run_number }}
-          name: LOOP ROOM v1.4.3 · Android APK
+          tag_name: apk-v${{ steps.app_version.outputs.version }}-build-${{ github.run_number }}
+          name: LOOP ROOM v${{ steps.app_version.outputs.version }} · Android APK
           body: |
-            Direct Android installation package for LOOP ROOM v1.4.3.
+            Direct Android installation package for LOOP ROOM v${{ steps.app_version.outputs.version }}.
 
-            Download LOOP-ROOM-v1.4.3.apk and open it on your Android phone.
-          files: LOOP-ROOM-v1.4.3.apk
+            Download LOOP-ROOM-v${{ steps.app_version.outputs.version }}.apk and open it on your Android phone.
+          files: LOOP-ROOM-v${{ steps.app_version.outputs.version }}.apk
           fail_on_unmatched_files: true
           generate_release_notes: false
           make_latest: true
