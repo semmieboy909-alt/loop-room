@@ -1,4 +1,4 @@
-name: Build InnoExtract Android native libraries
+name: Build LOOP ROOM Installer Extractor APK
 
 on:
   workflow_dispatch:
@@ -7,64 +7,97 @@ on:
       - android-innoextract-native
     paths:
       - ".github/workflows/innoextract-android-native.yml"
+      - "scripts/patch-innoextract-android.py"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
-    name: Build Android parser libraries
+    name: Build Android Inno Setup 6.4.2 extractor
     runs-on: ubuntu-latest
     steps:
-      - name: Check out LOOP ROOM
+      - name: Check out LOOP ROOM build scripts
         uses: actions/checkout@v4
 
-      - name: Check out innowrap Android build kit
+      - name: Check out open-source Android extractor
         uses: actions/checkout@v4
         with:
-          repository: KnossosNET/innowrap
-          ref: main
-          path: innowrap-kit
+          repository: alanwoolley/innoextract-android
+          ref: develop
+          path: extractor-app
 
-      - name: Build native libraries for Android ABIs
+      - name: Pin Android-compatible InnoExtract source
         run: |
-          mkdir -p "$RUNNER_TEMP/innowrap-output"
-          docker build --platform=linux/amd64 \
-            -f innowrap-kit/native/Dockerfile.innowrap-android \
-            -t loop-room-innowrap-android innowrap-kit/native
-          docker run --rm --platform=linux/amd64 \
-            -v "$RUNNER_TEMP/innowrap-output:/work/prebuilt_android_innowrap" \
-            loop-room-innowrap-android
-          test -s "$RUNNER_TEMP/innowrap-output/arm64-v8a/libinnowrap.so"
-          find "$RUNNER_TEMP/innowrap-output" -name 'libinnowrap.so' -type f -print
+          rm -rf extractor-app/Service/jni/innoextract
+          git clone --filter=blob:none https://github.com/alanwoolley/innoextract.git extractor-app/Service/jni/innoextract
+          git -C extractor-app/Service/jni/innoextract checkout dd1883ed1d7135abbb38d415aac1bfb2ff875dcb
 
-      - name: Package native libraries and licenses
+      - name: Patch parser for Inno Setup 6.4.2 and Android file descriptors
         run: |
-          mkdir -p package/licenses
-          cp -R "$RUNNER_TEMP/innowrap-output" package/jniLibs
-          cp innowrap-kit/LICENSE package/licenses/INNOWRAP-GPL-3.0.txt
-          cp innowrap-kit/native/wrapper/innowrap.h package/innowrap.h
-          cat > package/README.txt <<'EOF'
-          LOOP ROOM Android InnoExtract native parser libraries
+          python3 scripts/patch-innoextract-android.py --root extractor-app
+          grep -n "Inno Setup Setup Data (6.4.2)" extractor-app/Service/jni/innoextract/src/setup/version.cpp
+          grep -n "close_applications_filter_excludes" extractor-app/Service/jni/innoextract/src/setup/header.cpp
 
-          This build contains parser-only libinnowrap.so libraries for Android.
-          Supported ABIs: arm64-v8a, armeabi-v7a, x86, x86_64.
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: extractor-app/gradle/wrapper/gradle-wrapper.properties
 
-          IMPORTANT: These are native libraries, NOT an installable APK and NOT
-          a complete extractor. A mobile app still needs the managed extraction
-          layer (archive decompression, Android file picker, and output handling)
-          before it can extract installer contents.
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-          The native parser is based on KnossosNET/innowrap and innoextract.
-          See the included license and upstream project for source and terms.
-          EOF
-          cd package
-          zip -qr "$GITHUB_WORKSPACE/LOOP-ROOM-InnoExtract-Android-native.zip" .
+      - name: Install Android SDK and NDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "ndk;25.2.9519653"
 
-      - name: Upload build artifact
+      - name: Build installable debug APK
+        working-directory: extractor-app
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :App:assembleDebug
+
+      - name: Select universal or Samsung ARM64 APK
+        id: apk
+        run: |
+          set -e
+          APK="$(find extractor-app/App/build/outputs/apk -type f -name '*.apk' | grep -i universal | head -n 1 || true)"
+          if [ -z "$APK" ]; then
+            APK="$(find extractor-app/App/build/outputs/apk -type f -name '*.apk' | grep -Ei 'arm64|arm64-v8a' | head -n 1 || true)"
+          fi
+          if [ -z "$APK" ]; then
+            APK="$(find extractor-app/App/build/outputs/apk -type f -name '*.apk' | head -n 1 || true)"
+          fi
+          test -n "$APK"
+          test -s "$APK"
+          cp "$APK" "$GITHUB_WORKSPACE/LOOP-ROOM-Installer-Extractor-v1.0.0.apk"
+          echo "path=LOOP-ROOM-Installer-Extractor-v1.0.0.apk" >> "$GITHUB_OUTPUT"
+          echo "Selected APK: $APK"
+          ls -lh "$GITHUB_WORKSPACE/LOOP-ROOM-Installer-Extractor-v1.0.0.apk"
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LOOP-ROOM-InnoExtract-Android-native
-          path: LOOP-ROOM-InnoExtract-Android-native.zip
+          name: LOOP-ROOM-INSTALLER-EXTRACTOR-APK
+          path: LOOP-ROOM-Installer-Extractor-v1.0.0.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish direct Android APK download
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: loop-room-extractor-v1.0.0-build-${{ github.run_number }}
+          name: LOOP ROOM Installer Extractor v1.0.0
+          body: |
+            Android Inno Setup extractor based on the open-source Inno Setup Extractor project.
+
+            This build includes an InnoExtract parser update for Inno Setup 6.4.2 and Android file-descriptor support.
+            It extracts installer contents; it does not install or run Windows software and does not convert Windows plugins into Android apps.
+          files: LOOP-ROOM-Installer-Extractor-v1.0.0.apk
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+          make_latest: false
