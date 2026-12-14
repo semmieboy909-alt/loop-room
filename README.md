@@ -1,4 +1,4 @@
-# LOOP ROOM v1.5.0 — mobile sample workstation
+# LOOP ROOM v1.5.1 — mobile sample workstation
 
 LOOP ROOM is a local mobile sampler and loop arranger. The Android app opens in landscape and immersive fullscreen. Audio is decoded and processed locally; the original track stays on the device.
 
@@ -28,3 +28,8 @@ The app uses IndexedDB on the device:
 - `npm run prepare:web` copies the app and official Signalsmith module into `www/`.
 - GitHub Actions deploys the built `www/` folder to GitHub Pages.
 - The Android workflow builds a landscape immersive APK and publishes a direct GitHub Release download. Android app version is taken from `package.json`.
+
+
+## v1.5.1 Signalsmith integration correction
+
+Realtime pitch worklets receive channel data with the ArrayBuffer transfer list, as shown in the official Signalsmith Web Audio demo. Pad and sequence start times are expressed in the output-time domain; LOOP ROOM no longer adds worklet output latency a second time because Signalsmith compensates for that latency internally. The app version is 1.5.1 (Android versionCode 10).
