@@ -371,6 +371,7 @@ async function loadPadBuffer(p){
  return out;
 }
 async function playPad(i){
+ if(sequencePlaying||sequencePreparing)stopSequence();
  const p=pads[i];if(!p||!sourceBuffer||padPending.has(i))return;
  if(activeVoices.has(i)){stopPad(i);return}
  if(mono)for(const k of [...activeVoices.keys()])if(k!==i)stopPad(k);
@@ -423,7 +424,7 @@ function stopPad(i){
  if(voice.cleanupTimer)clearTimeout(voice.cleanupTimer);
  activeVoices.delete(i);renderPads();
 }
-function stopAllPads(){for(const i of [...activeVoices.keys()])stopPad(i)}
+function stopAllPads(){for(const i of [...padPending])padStopRequested.add(i);for(const i of [...activeVoices.keys()])stopPad(i)}
 
 function toggleTrack(){if(!sourceBuffer)return;if(trackNode){trackNode.stop();trackNode=null;cancelAnimationFrame(raf);$('trackPlay').textContent='▶';status('Source stopped');return}stopAllPads();const ac=ctx(),n=ac.createBufferSource();n.buffer=sourceBuffer;n.connect(ac.destination);n.start(0,playhead);trackNode=n;trackOffset=playhead;trackStartedAt=ac.currentTime;$('trackPlay').textContent='Ⅱ';status('Playing source track',true);const tick=()=>{if(!trackNode)return;playhead=Math.min(sourceBuffer.duration,trackOffset+ctx().currentTime-trackStartedAt);renderWave();if(playhead>=sourceBuffer.duration){trackNode=null;$('trackPlay').textContent='▶';status('Track finished');return}raf=requestAnimationFrame(tick)};raf=requestAnimationFrame(tick);n.onended=()=>{if(trackNode===n){trackNode=null;$('trackPlay').textContent='▶';status('Track finished')}}}
 $('trackPlay').onclick=toggleTrack;$('loadTrack').onclick=()=>$('audioFile').click();
