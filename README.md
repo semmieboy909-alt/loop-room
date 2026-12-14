@@ -42,3 +42,12 @@ Rubber Band Library and the `rubberband-wasm` WebAssembly wrapper are GPL versio
 - Rubber Band Library source and licensing: https://breakfastquay.com/rubberband/
 - Rubber Band WebAssembly wrapper: https://github.com/Daninet/rubberband-wasm
 - This application's corresponding source: https://github.com/semmieboy909-alt/loop-room
+
+
+## v1.6.2 Serato-style layout pass
+
+- Split the track metadata strip (track title, source BPM, key, time) from the transport row (play, load, trigger, mono/poly, cue, project BPM, sync, loop).
+- Rebalanced the landscape grid to give the source waveform more height relative to the 8×4 cue-pad surface.
+- Reordered the pad toolbar so sample finding and editing actions begin at the left, while view switching and keyboard mode sit at the right.
+- Removed pad number/time overlays; the lower two rows retain their keyboard shortcut labels. All cue pads and their touch handlers remain active.
+- Existing Rubber Band R3 offline rendering and project/session persistence are preserved.
