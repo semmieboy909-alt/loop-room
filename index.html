@@ -693,30 +693,45 @@ function getPadLoopBuffer(p,input){
 }
 function sequenceCrossfade(duration){return Math.min(.008,Math.max(.001,duration*.08))}
 function scheduleSequenceCycle(startAt,cycleIndex){
- const steps=sequenceRuntimeSteps,fx=getEffectsGraph(ctx());let when=startAt,finalEnd=startAt,lastFade=.006;
+ const steps=sequenceRuntimeSteps,ac=ctx(),fx=getEffectsGraph(ac);let when=startAt,finalEnd=startAt,lastFade=0;
  for(let index=0;index<steps.length;index++){
-  const step=steps[index],p=pads[step.pad],buffer=sequenceLoopBuffers.get(step.pad);
-  if(!p||!buffer||!buffer.duration)continue;
-  const repeats=clamp(Math.round(step.repeats)||1,1,16),duration=buffer.duration*repeats,fade=sequenceCrossfade(duration);
-  const node=ctx().createBufferSource(),filter=ctx().createBiquadFilter(),gain=ctx().createGain();
-  node.buffer=buffer;node.loop=true;node.loopStart=0;node.loopEnd=buffer.duration;
-  filter.type='lowpass';filter.frequency.value=clamp(Number(p.filter)||20000,40,ctx().sampleRate*.48);filter.Q.value=.7;
-  node.connect(filter);filter.connect(gain);gain.connect(fx.input);
-  const peak=clamp(Number(p.level??.85)*masterLevel,0,1),attack=Math.min(Math.max(.002,Number(p.attack)||.002),Math.max(.002,duration*.12));
-  const end=when+duration,fadeStart=Math.max(when+attack,end-fade);
-  gain.gain.setValueAtTime(0,when);
-  gain.gain.linearRampToValueAtTime(peak,when+attack);
-  gain.gain.setValueAtTime(peak,fadeStart);
-  gain.gain.linearRampToValueAtTime(0,end);
-  const voice={node,gain,cycleIndex,startTime:when,endTime:end,pad:step.pad};
-  sequenceSources.add(voice);node.onended=()=>sequenceSources.delete(voice);
-  node.start(when);node.stop(end);
+  const step=steps[index],p=pads[step.pad];if(!p)continue;
+  const spec=getPadPlaybackSpec(p),repeats=clamp(Math.round(step.repeats)||1,1,16),duration=spec.inputDuration*repeats/spec.rate;
+  const previous=steps[index-1]||(cycleIndex>0?steps[steps.length-1]:null);
+  const next=steps[index+1]||(sequenceLoopEnabled?steps[0]:null);
+  const sameAsPrevious=!!previous&&previous.pad===step.pad,sameAsNext=!!next&&next.pad===step.pad;
+  const fade=next&&!sameAsNext?sequenceCrossfade(duration):0,end=when+duration,peak=clamp((Number(p.level)||0)*masterLevel,0,1);
+  if(spec.needsStretch){
+   const runtime=stretchRuntimes.get(step.pad);
+   if(!runtime)throw new Error('PAD '+String(step.pad+1).padStart(2,'0')+' pitch engine was not prepared.');
+   runtime.filter.frequency.setTargetAtTime(clamp(Number(p.filter)||20000,40,ac.sampleRate*.48),Math.max(ac.currentTime,when),.004);
+   runtime.gain.gain.cancelScheduledValues(when);
+   if(sameAsPrevious)runtime.gain.gain.setValueAtTime(peak,when);
+   else{runtime.gain.gain.setValueAtTime(0,when);runtime.gain.gain.linearRampToValueAtTime(peak,when+Math.max(.003,Math.min(.012,Number(p.attack)||.003)))}
+   if(fade>0){runtime.gain.gain.setValueAtTime(peak,Math.max(when+.012,end-fade));runtime.gain.gain.linearRampToValueAtTime(0,end)}
+   const latency=Math.max(0,Number(runtime.latency?.output)||0);
+   runtime.node.schedule({active:true,input:0,output:when+latency,rate:spec.rate,semitones:spec.pitch,loopStart:0,loopEnd:runtime.inputDuration});
+   runtime.node.schedule({active:false,output:end+latency});
+   sequenceStretchRuntimes.add(runtime);
+  }else{
+   const buffer=sequenceLoopBuffers.get(step.pad);if(!buffer)throw new Error('Could not prepare PAD '+String(step.pad+1).padStart(2,'0')+'.');
+   const node=ac.createBufferSource(),filter=ac.createBiquadFilter(),gain=ac.createGain();
+   node.buffer=buffer;node.loop=true;node.loopStart=0;node.loopEnd=buffer.duration;
+   filter.type='lowpass';filter.frequency.value=clamp(Number(p.filter)||20000,40,ac.sampleRate*.48);filter.Q.value=.7;
+   node.connect(filter);filter.connect(gain);gain.connect(fx.input);
+   const attack=Math.max(.003,Math.min(.012,Number(p.attack)||.003));
+   gain.gain.setValueAtTime(sameAsPrevious?peak:0,when);
+   if(!sameAsPrevious)gain.gain.linearRampToValueAtTime(peak,when+attack);
+   if(fade>0){gain.gain.setValueAtTime(peak,Math.max(when+attack,end-fade));gain.gain.linearRampToValueAtTime(0,end)}
+   const voice={node,gain,cycleIndex,startTime:when,endTime:end,pad:step.pad};
+   sequenceSources.add(voice);node.onended=()=>sequenceSources.delete(voice);
+   node.start(when);node.stop(end);
+  }
   sequenceStepRanges.push({index,cycleIndex,start:when,end,pad:step.pad});
   finalEnd=end;lastFade=fade;when=end-fade;
  }
  if(finalEnd<=startAt)throw new Error('No playable sequence steps were found.');
- sequenceScheduledUntil=finalEnd-lastFade;
- sequenceEndAt=finalEnd;
+ sequenceScheduledUntil=when;sequenceEndAt=finalEnd;
  if(cycleIndex===0)sequenceCycleDuration=sequenceScheduledUntil-startAt;
  sequenceCycleIndex=Math.max(sequenceCycleIndex,cycleIndex);
 }
@@ -725,8 +740,7 @@ function armSequenceScheduler(){
  const ac=ctx(),ahead=Math.max(.04,Math.min(.45,sequenceCycleDuration*.4));
  const wait=Math.max(0,(sequenceScheduledUntil-ac.currentTime-ahead)*1000);
  sequenceScheduleTimer=setTimeout(()=>{
-  sequenceScheduleTimer=0;
-  if(!sequencePlaying||!sequenceLoopEnabled)return;
+  sequenceScheduleTimer=0;if(!sequencePlaying||!sequenceLoopEnabled)return;
   if(sequenceScheduledUntil<ctx().currentTime+ahead+.04){
    const nextStart=sequenceScheduledUntil;
    try{scheduleSequenceCycle(nextStart,sequenceCycleIndex+1)}catch(e){sequenceLoopEnabled=false;renderSequence();message('Could not continue loop',e.message||'The next chain could not be scheduled.');return}
@@ -735,27 +749,25 @@ function armSequenceScheduler(){
  },Math.max(8,wait));
 }
 function stopFutureSequenceCycles(currentCycle){
- const now=ctx().currentTime;
- for(const voice of [...sequenceSources]){
-  if(voice.cycleIndex>currentCycle){
-   try{voice.gain.gain.cancelScheduledValues(now);voice.gain.gain.setTargetAtTime(0,now,.002);voice.node.stop(now+.015)}catch(e){}
-   sequenceSources.delete(voice);
-  }
+ for(const voice of [...sequenceSources])if(voice.cycleIndex>currentCycle){
+  try{voice.gain.gain.cancelScheduledValues(ctx().currentTime);voice.gain.gain.setTargetAtTime(0,ctx().currentTime,.003);voice.node.stop(ctx().currentTime+.02)}catch(e){}
+  sequenceSources.delete(voice);
+ }
+ for(const runtime of sequenceStretchRuntimes){
+  try{const latency=Math.max(0,Number(runtime.latency?.output)||0);runtime.node.schedule({active:false,output:sequenceScheduledUntil+latency})}catch(e){}
  }
  sequenceStepRanges=sequenceStepRanges.filter(range=>range.cycleIndex<=currentCycle);
 }
 function toggleSequenceLoop(){
- sequenceLoopEnabled=!sequenceLoopEnabled;renderSequence();
+ sequenceLoopEnabled=!sequenceLoopEnabled;renderSequence();queueSaveSession();
  if(!sequencePlaying)return;
  if(sequenceLoopEnabled){armSequenceScheduler();toast('Whole chain will loop')}
  else{
   if(sequenceScheduleTimer)clearTimeout(sequenceScheduleTimer);sequenceScheduleTimer=0;
-  const now=ctx().currentTime,active=sequenceStepRanges.slice().reverse().find(range=>now>=range.start&&now<range.end);
-  const currentCycle=active?active.cycleIndex:0;
+  const now=ctx().currentTime,active=sequenceStepRanges.slice().reverse().find(range=>now>=range.start&&now<range.end),currentCycle=active?active.cycleIndex:0;
   const activeRanges=sequenceStepRanges.filter(range=>range.cycleIndex===currentCycle);
   if(activeRanges.length)sequenceEndAt=Math.max(...activeRanges.map(range=>range.end));
-  stopFutureSequenceCycles(currentCycle);
-  toast('Chain loop disabled · current pass will finish');
+  stopFutureSequenceCycles(currentCycle);toast('Chain loop disabled · current pass will finish');
  }
 }
 $('sequenceLoopToggle').onclick=toggleSequenceLoop;
@@ -767,37 +779,27 @@ function stopSequence(){
  const ac=audioContext;
  if(ac&&ac.state!=='closed'){
   const now=ac.currentTime;
-  for(const voice of [...sequenceSources]){
-   try{voice.gain.gain.cancelScheduledValues(now);voice.gain.gain.setTargetAtTime(0,now,.004);voice.node.stop(now+.02)}catch(e){}
-  }
+  for(const voice of [...sequenceSources]){try{voice.gain.gain.cancelScheduledValues(now);voice.gain.gain.setTargetAtTime(0,now,.004);voice.node.stop(now+.02)}catch(e){}}
+  for(const runtime of sequenceStretchRuntimes){try{runtime.gain.gain.cancelScheduledValues(now);runtime.gain.gain.setTargetAtTime(0,now,.006);runtime.node.stop(now+Math.max(.02,Number(runtime.latency?.output)||0)+.02)}catch(e){}}
  }
- sequenceSources.clear();sequenceStepRanges=[];sequenceLoopBuffers.clear();sequenceRuntimeSteps=[];
- sequenceCurrentStep=-1;$('sequenceProgressFill').style.width='0%';renderSequence();
- if(status)status('Sequence stopped');
+ sequenceSources.clear();sequenceStretchRuntimes.clear();sequenceStepRanges=[];sequenceLoopBuffers.clear();sequenceRuntimeSteps=[];
+ sequenceCurrentStep=-1;$('sequenceProgressFill').style.width='0%';renderSequence();if(status)status('Sequence stopped');
 }
 function finishSequence(){
  sequencePlaying=false;sequencePreparing=false;
  if(sequenceScheduleTimer)clearTimeout(sequenceScheduleTimer);sequenceScheduleTimer=0;
- sequenceCurrentStep=-1;sequenceStepRanges=[];sequenceSources.clear();
+ sequenceCurrentStep=-1;sequenceStepRanges=[];sequenceSources.clear();sequenceStretchRuntimes.clear();
  $('sequenceProgressFill').style.width='100%';renderSequence();status('Arrangement finished',true);
 }
 function updateSequencePlayhead(){
  if(!sequencePlaying)return;
  const now=ctx().currentTime;
- if(sequenceLoopEnabled){
-  const cycle= Math.max(.001,sequenceCycleDuration);
-  const progress=((now-sequenceStartAt)%cycle+cycle)%cycle;
-  $('sequenceProgressFill').style.width=(progress/cycle*100).toFixed(1)+'%';
- }else{
-  const total=Math.max(.001,sequenceEndAt-sequenceStartAt);
-  $('sequenceProgressFill').style.width=(clamp((now-sequenceStartAt)/total,0,1)*100).toFixed(1)+'%';
- }
+ if(sequenceLoopEnabled){const cycle=Math.max(.001,sequenceCycleDuration),progress=((now-sequenceStartAt)%cycle+cycle)%cycle;$('sequenceProgressFill').style.width=(progress/cycle*100).toFixed(1)+'%'}
+ else{const total=Math.max(.001,sequenceEndAt-sequenceStartAt);$('sequenceProgressFill').style.width=(clamp((now-sequenceStartAt)/total,0,1)*100).toFixed(1)+'%'}
  sequenceStepRanges=sequenceStepRanges.filter(range=>range.end>now-.12);
- const active=sequenceStepRanges.slice().reverse().find(range=>now>=range.start&&now<range.end);
- const index=active?active.index:-1;
+ const active=sequenceStepRanges.slice().reverse().find(range=>now>=range.start&&now<range.end),index=active?active.index:-1;
  if(index!==sequenceCurrentStep){
-  sequenceCurrentStep=index;
-  $('sequenceList').querySelectorAll('.seq-step').forEach((row,i)=>row.classList.toggle('current',i===index));
+  sequenceCurrentStep=index;$('sequenceList').querySelectorAll('.seq-step').forEach((row,i)=>row.classList.toggle('current',i===index));
   status(index>=0?'Playing sequence · PAD '+String(sequenceRuntimeSteps[index]?.pad+1).padStart(2,'0'):'Playing sequence',true);
  }
  if(sequenceLoopEnabled&&sequenceScheduledUntil-now<.5)armSequenceScheduler();
@@ -814,14 +816,14 @@ async function playSequence(){
   sequenceRuntimeSteps=sequenceSteps.map(step=>({...step}));
   for(const step of sequenceRuntimeSteps)if(!pads[step.pad])throw new Error('PAD '+String(step.pad+1).padStart(2,'0')+' has been deleted. Remove or reassign that sequence step.');
   const padIds=[...new Set(sequenceRuntimeSteps.map(step=>step.pad))];
-  const baseBuffers=new Map();
-  await Promise.all(padIds.map(async id=>baseBuffers.set(id,await loadPadBuffer(pads[id]))));
-  if(token!==sequenceToken)return;
   sequenceLoopBuffers=new Map();
-  for(const [id,buffer] of baseBuffers)sequenceLoopBuffers.set(id,makeSeamlessLoopBuffer(buffer));
+  await Promise.all(padIds.map(async id=>{
+   const p=pads[id],spec=getPadPlaybackSpec(p);
+   if(spec.needsStretch){const runtime=await preparePadStretchRuntime(id,p,ac,true);sequenceStretchRuntimes.add(runtime);sequenceLoopBuffers.set(id,null)}
+   else{const raw=getRawPadBuffer(p);sequenceLoopBuffers.set(id,getPadLoopBuffer(p,raw))}
+  }));
   if(token!==sequenceToken)return;
-  getEffectsGraph(ac);
-  sequencePlaying=true;sequencePreparing=false;sequenceCycleIndex=0;sequenceCurrentStep=-1;sequenceStepRanges=[];
+  getEffectsGraph(ac);sequencePlaying=true;sequencePreparing=false;sequenceCycleIndex=0;sequenceCurrentStep=-1;sequenceStepRanges=[];
   sequenceStartAt=ac.currentTime+.12;sequenceScheduledUntil=sequenceStartAt;sequenceCycleDuration=0;
   scheduleSequenceCycle(sequenceStartAt,0);
   renderSequence();status('Playing arrangement · '+sequenceRuntimeSteps.length+' steps',true);
@@ -831,14 +833,12 @@ async function playSequence(){
   if(token===sequenceToken){
    sequencePreparing=false;sequencePlaying=false;
    for(const voice of [...sequenceSources])try{voice.node.stop()}catch(err){}
-   sequenceSources.clear();sequenceStepRanges=[];sequenceLoopBuffers.clear();sequenceRuntimeSteps=[];
+   for(const runtime of sequenceStretchRuntimes){try{runtime.node.stop()}catch(err){}}
+   sequenceSources.clear();sequenceStretchRuntimes.clear();sequenceStepRanges=[];sequenceLoopBuffers.clear();sequenceRuntimeSteps=[];
    renderSequence();message('Could not play arrangement',e.message||'Audio scheduling failed.');status('Sequence playback failed');
   }
  }
 }
-$('sequencePlay').onclick=()=>playSequence();
-$('sequenceStop').onclick=stopSequence();
-
 $('sequencePlay').onclick=()=>playSequence();
 $('sequenceStop').onclick=stopSequence();
 
