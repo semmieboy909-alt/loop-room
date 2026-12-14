@@ -362,40 +362,26 @@ async function playPad(i){
  if(mono)for(const k of [...activeVoices.keys()])if(k!==i)stopPad(k);
  padPending.add(i);padStopRequested.delete(i);status('Preparing PAD '+String(i+1).padStart(2,'0')+'…');
  try{
-  const ac=ctx();await ac.resume();const spec=getPadPlaybackSpec(p),peak=clamp((Number(p.level)||0)*masterLevel,0,1),when=ac.currentTime+.012;
-  if(spec.needsStretch){
-   const runtime=await preparePadStretchRuntime(i,p,ac,loopEnabled);
-   if(padStopRequested.has(i))return;
-   runtime.filter.frequency.setTargetAtTime(clamp(Number(p.filter)||20000,40,ac.sampleRate*.48),ac.currentTime,.008);
-   setVoiceEnvelope(runtime.gain,peak,when,p.attack);
-   if(loopEnabled){
-    await runtime.node.start({input:0,outputTime:when,rate:spec.rate,semitones:spec.pitch,loopStart:0,loopEnd:runtime.inputDuration});
-   }else{
-    runtime.node.start(undefined,0,spec.inputDuration/spec.rate,spec.rate,spec.pitch);
-   }
-   const voice={node:runtime.node,gain:runtime.gain,isStretch:true,runtime};
-   activeVoices.set(i,voice);
-   if(!loopEnabled){
-    voice.cleanupTimer=setTimeout(()=>{
-     if(activeVoices.get(i)===voice){activeVoices.delete(i);runtime.gain.gain.setValueAtTime(0,ac.currentTime);renderPads();status('Ready')}
-    },(spec.inputDuration/spec.rate+.25)*1000);
-   }
-  }else{
-   const raw=getRawPadBuffer(p),buffer=loopEnabled?getPadLoopBuffer(p,raw):raw,node=ac.createBufferSource(),filter=ac.createBiquadFilter(),gain=ac.createGain();
-   node.buffer=buffer;node.loop=!!loopEnabled;node.loopStart=0;node.loopEnd=buffer.duration;
-   filter.type='lowpass';filter.frequency.value=clamp(Number(p.filter)||20000,40,ac.sampleRate*.48);filter.Q.value=.7;
-   node.connect(filter);filter.connect(gain);gain.connect(getEffectsGraph(ac).input);
-   setVoiceEnvelope(gain,peak,when,p.attack);node.start(when);
-   const voice={node,gain,isStretch:false};activeVoices.set(i,voice);
-   node.onended=()=>{if(activeVoices.get(i)===voice){activeVoices.delete(i);renderPads();status('Ready')}};
-  }
+  const ac=ctx();await ac.resume();
+  const rendered=await loadPadBuffer(p);
+  if(padStopRequested.has(i)||pads[i]!==p)return;
+  const buffer=loopEnabled?getRenderedLoopBuffer(p,rendered):rendered;
+  const peak=clamp((Number(p.level)||0)*masterLevel,0,1),when=ac.currentTime+.012;
+  const node=ac.createBufferSource(),filter=ac.createBiquadFilter(),gain=ac.createGain();
+  node.buffer=buffer;node.loop=!!loopEnabled;node.loopStart=0;node.loopEnd=buffer.duration;
+  filter.type='lowpass';filter.frequency.value=clamp(Number(p.filter)||20000,40,ac.sampleRate*.48);filter.Q.value=.7;
+  node.connect(filter);filter.connect(gain);gain.connect(getEffectsGraph(ac).input);
+  setVoiceEnvelope(gain,peak,when,p.attack);node.start(when);
+  const voice={node,gain,isStretch:false};activeVoices.set(i,voice);
+  node.onended=()=>{if(activeVoices.get(i)===voice){activeVoices.delete(i);renderPads();status('Ready')}};
   renderPads();status('Playing PAD '+String(i+1).padStart(2,'0'),true);
- }catch(e){
-  console.error('LOOP ROOM pad playback failed:',e);
-  message('Could not play PAD '+String(i+1).padStart(2,'0'),String(e?.message||e)+' Try tapping once more after the audio engine is ready.');
+ }catch(error){
+  console.error('LOOP ROOM pad playback failed:',error);
+  message('Could not play PAD '+String(i+1).padStart(2,'0'),String(error?.message||error)+' The pad was not played. The audio render failed.');
   status('Pad playback failed');
  }finally{padPending.delete(i);padStopRequested.delete(i)}
 }
+
 function stopPad(i){
  const voice=activeVoices.get(i);if(!voice){if(padPending.has(i))padStopRequested.add(i);return;}
  const now=ctx().currentTime,release=Math.max(.018,Number(pads[i]?.release)||.12);
