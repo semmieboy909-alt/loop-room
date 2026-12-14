@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="theme-color" content="#111"><title>LOOP ROOM v1.5.1 — Sample Workstation</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="theme-color" content="#111"><title>LOOP ROOM v1.6.0 — Sample Workstation</title>
 <style>
 :root{color-scheme:dark;--y:#ffc400;--muted:#aaa;--text:#f4f4f4}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:#000;color:var(--text);font-family:Arial,Helvetica,sans-serif;overflow:hidden}button,input,select{font:inherit}button{color:inherit;cursor:pointer;touch-action:manipulation}button:disabled{opacity:.35}
 .app{height:100svh;width:100vw;max-width:1800px;margin:auto;padding:4px 7px;display:grid;grid-template-rows:24px 41px 18px minmax(78px,1fr) 56px 25px minmax(92px,1.1fr) 13px;gap:3px;background:#050505;overflow:hidden}
@@ -79,7 +79,7 @@
 <body>
 <div class="rotate"><div class="rotatecard"><div class="phone">▱ ↻</div><h2>Rotate your phone</h2><p>LOOP ROOM is designed for landscape mode. Turn your phone sideways to use the full pad layout.</p><button id="rotateFull" class="primary">Try landscape fullscreen</button></div></div>
 <main class="app" id="app">
-<header class="headbar"><div class="brand"><div class="brandmark">↻</div><div class="brandname">LOOP ROOM <span>Sample</span><b class="version-badge" id="versionTag">v1.5.1</b></div></div><div class="head-actions"><button class="iconbtn projectbtn" id="projectBtn">PROJECTS</button><button class="iconbtn" id="undoBtn">↶</button><button class="iconbtn" id="redoBtn">↷</button><button class="iconbtn" id="fullBtn">⛶</button></div></header>
+<header class="headbar"><div class="brand"><div class="brandmark">↻</div><div class="brandname">LOOP ROOM <span>Sample</span><b class="version-badge" id="versionTag">v1.6.0</b></div></div><div class="head-actions"><button class="iconbtn projectbtn" id="projectBtn">PROJECTS</button><button class="iconbtn" id="undoBtn">↶</button><button class="iconbtn" id="redoBtn">↷</button><button class="iconbtn" id="fullBtn">⛶</button></div></header>
 <section class="transport"><button class="toolbtn play" id="trackPlay">▶</button><button class="toolbtn filepick" id="loadTrack">LOAD</button><input id="audioFile" class="fileinput" type="file" accept="audio/*"><button class="toolbtn" id="triggerMode">TRIG</button><button class="toolbtn active" id="voiceMode">MONO</button><button class="toolbtn" id="addCue">＋ CUE</button><div class="trackinfo"><div class="trackname" id="trackName">No sample loaded</div><div class="tracksub" id="trackMeta">Choose a track from your phone</div></div><div class="metric"><label>BPM</label><input id="sourceBpm" type="number" value="100" min="40" max="240" step=".01"></div><div class="metric key"><label>KEY</label><select id="sourceKey"><option value="">—</option><option>C</option><option>C♯</option><option>D</option><option>D♯</option><option>E</option><option>F</option><option>F♯</option><option>G</option><option>G♯</option><option>A</option><option>A♯</option><option>B</option></select></div><div class="metric"><label>PROJ</label><input id="projectBpm" type="number" value="100" min="40" max="240" step=".01"></div><button class="toolbtn yellow sync" id="syncBtn">SYNC</button><button class="toolbtn" id="loopBtn">LOOP ON</button></section>
 <canvas id="overview" class="overview"></canvas>
 <section class="wavearea"><div class="waveheader"><span>SOURCE WAVEFORM · DRAG TO PAN · PINCH / WHEEL TO ZOOM · TAP TO PLACE PLAYHEAD</span><div class="wave-tools"><span id="cursorTime">00:00.000</span><button id="zoomMinus">−</button><button id="zoomPlus">＋</button><button id="zoomFit">FIT</button></div></div><canvas id="wave" class="wavecanvas"></canvas></section>
@@ -122,7 +122,7 @@
 <div class="overlay" id="messageOverlay"><div class="dialog"><h2 id="messageTitle">Notice</h2><p id="messageText"></p><div style="text-align:right"><button class="primary" id="messageClose">OK</button></div></div></div>
 <div id="toast" style="position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#f1d34b;color:#111;padding:7px 12px;border-radius:4px;font-size:10px;font-weight:900;z-index:80;display:none;max-width:90vw;text-align:center"></div>
 <script type="module">
-const APP_VERSION='1.5.1', $=id=>document.getElementById(id);
+const APP_VERSION='1.6.0', $=id=>document.getElementById(id);
 const COLORS=['#d00000','#b94a00','#ffc400','#c77c00','#a6a600','#32a000','#e00014','#b58c00','#b24a00','#d00000','#c00000','#ae2700','#b44a00','#092fbf','#ad4a00','#b52700','#a97800','#b41419','#00a72c','#c00010','#00a22e','#c0004b','#b34c00','#c50088','#0a24bd','#00a334','#0b27bb','#c6001d','#b7009b','#cb4a00','#bb00a6','#00a32c'];
 const HOTKEYS=Array(16).fill('').concat(['Y','H','U','J','K','O','L','P','A','W','S','E','D','F','T','G']),DEFAULT={level:.85,filter:20000,attack:0,release:.12,stretch:0,pitch:0,reverse:false,favorite:false};
 let audioContext=null,sourceBuffer=null,sourceFileBytes=null,sourceAssetId=null,trackFileName='',peaks=null,pads=Array(32).fill(null),selectedPad=0,selectedSet=new Set(),playhead=0,view={start:0,span:1},drag=null,pointers=new Map(),pinch=null,activeVoices=new Map(),padPending=new Set(),padStopRequested=new Set(),stretchRuntimes=new Map(),trackNode=null,trackStartedAt=0,trackOffset=0,raf=0,enginePromise=null,mono=true,holdMode=false,loopEnabled=true,syncEnabled=true,keyboardMode=false,padSelectMode=false,snapEnabled=true,autoPlayNew=true,masterLevel=.9,cueLengthBeats=4,history=[],future=[],appDbPromise=null,persistTimer=0,appRestored=false,isRestoringProject=false,activeProjectId=null,sequenceStretchRuntimes=new Set();
@@ -286,8 +286,6 @@ function setVoiceEnvelope(gain,level,when,attack=0){
  gain.gain.linearRampToValueAtTime(clamp(level,0,1),when+Math.max(.003,Math.min(.04,Number(attack)||.003)));
 }
 async function loadPadBuffer(p){
- // All cue coordinates remain tied to the original source file.
- // Rate controls duration; semitones controls pitch independently.
  const sr=sourceBuffer.sampleRate,ch=Math.min(2,sourceBuffer.numberOfChannels);
  const sourceStart=clamp(Number(p.start)||0,0,sourceBuffer.duration);
  const sourceEnd=clamp(Number(p.end)||sourceBuffer.duration,sourceStart+MINLEN,sourceBuffer.duration);
@@ -300,36 +298,63 @@ async function loadPadBuffer(p){
  const stretchRate=100/(100+clamp(Number(p.stretch)||0,-50,50));
  const playbackRate=clamp(bpmRate*stretchRate,.5,2);
  const pitchSemitones=clamp(Number(p.pitch)||0,-24,24);
- const outputFrames=Math.max(128,Math.ceil(frames/playbackRate));
- const key=[from,to,sourceBpm,projectBpm,syncEnabled,p.stretch,pitchSemitones,p.reverse,'signalsmith-stretch-1.3.2'].join('|');
+ const outputFrames=Math.max(1,Math.ceil(frames/playbackRate));
+ const key=[from,to,sr,sourceBpm,projectBpm,syncEnabled,p.stretch,pitchSemitones,p.reverse,'rubberband-r3-3.3.0'].join('|');
  if(p.cache&&p.cache.key===key)return p.cache.buffer;
+ const inFlight=padRenderPromises.get(p);
+ if(inFlight&&inFlight.key===key)return inFlight.promise;
 
- // Copy only the exact cue range. No pitch operation changes these source positions.
- const channels=[];
- for(let c=0;c<ch;c++){
-  channels.push(new Float32Array(sourceBuffer.getChannelData(c).subarray(from,to)));
- }
- let out;
- if(Math.abs(playbackRate-1)<.0001&&Math.abs(pitchSemitones)<.001){
-  out=ctx().createBuffer(ch,frames,sr);
-  for(let c=0;c<ch;c++)out.copyToChannel(channels[c],c);
- }else{
-  status('Processing PAD '+String(selectedPad+1).padStart(2,'0')+' · Signalsmith…');
-  out=await renderWithSignalsmith(channels,sr,playbackRate,pitchSemitones);
-  if(out.length!==outputFrames)throw new Error('Signalsmith returned an unexpected sample length. Cue points were not changed.');
- }
- if(p.reverse){
-  const reversed=ctx().createBuffer(out.numberOfChannels,out.length,out.sampleRate);
-  for(let c=0;c<out.numberOfChannels;c++){
-   const source=out.getChannelData(c),destination=reversed.getChannelData(c);
-   for(let j=0;j<source.length;j++)destination[j]=source[source.length-1-j];
+ const renderPromise=(async()=>{
+  const channels=[];
+  for(let c=0;c<ch;c++)channels.push(new Float32Array(sourceBuffer.getChannelData(c).subarray(from,to)));
+  let out;
+  if(Math.abs(playbackRate-1)<.0001&&Math.abs(pitchSemitones)<.001){
+   out=ctx().createBuffer(ch,frames,sr);
+   for(let c=0;c<ch;c++)out.copyToChannel(channels[c],c);
+  }else{
+   const padIndex=pads.indexOf(p);
+   status('Rubber Band R3 · rendering PAD '+String(padIndex>=0?padIndex+1:selectedPad+1).padStart(2,'0')+'…',true);
+   out=await renderWithRubberBand(channels,sr,playbackRate,pitchSemitones);
+   if(out.length!==outputFrames)throw new Error('Rubber Band returned '+out.length+' frames; '+outputFrames+' were expected. The pad was not cached.');
   }
-  out=reversed;
- }
- p.cache={key,buffer:out,sourceStart,sourceEnd,sourceFrames:frames,outputFrames:out.length,playbackRate,pitchSemitones};
- p.loopCache=null;
- return out;
+  if(p.reverse){
+   const reversed=ctx().createBuffer(out.numberOfChannels,out.length,out.sampleRate);
+   for(let c=0;c<out.numberOfChannels;c++){
+    const source=out.getChannelData(c),destination=reversed.getChannelData(c);
+    for(let i=0;i<source.length;i++)destination[i]=source[source.length-1-i];
+   }
+   out=reversed;
+  }
+  p.cache={key,buffer:out,sourceStart,sourceEnd,sourceFrames:frames,outputFrames:out.length,playbackRate,pitchSemitones,engine:'Rubber Band R3'};
+  p.loopCache=null;p.renderedLoopCache=null;
+  return out;
+ })();
+ padRenderPromises.set(p,{key,promise:renderPromise});
+ try{return await renderPromise}
+ finally{if(padRenderPromises.get(p)?.promise===renderPromise)padRenderPromises.delete(p)}
 }
+function getRenderedLoopBuffer(p,processedBuffer){
+ const key=(p.cache?.key||'uncached')+'|rubberband-r3-loop';
+ if(p.renderedLoopCache?.key===key)return p.renderedLoopCache.buffer;
+ const buffer=makeSeamlessLoopBuffer(processedBuffer);
+ p.renderedLoopCache={key,buffer};return buffer;
+}
+function queuePadPrime(p){
+ if(!p||!sourceBuffer||!getPadPlaybackSpec(p).needsStretch)return;
+ const old=padPrimeTimers.get(p);if(old)clearTimeout(old);
+ const timer=setTimeout(async()=>{
+  padPrimeTimers.delete(p);
+  if(!sourceBuffer||!pads.includes(p))return;
+  const index=pads.indexOf(p);
+  try{
+   status('Pre-rendering PAD '+String(index+1).padStart(2,'0')+' · Rubber Band R3…',true);
+   await loadPadBuffer(p);
+   if(pads[index]===p)status('PAD '+String(index+1).padStart(2,'0')+' ready',true);
+  }catch(error){console.error('LOOP ROOM background Rubber Band render failed:',error);status('Pitch render failed · tap the pad to retry')}
+ },420);
+ padPrimeTimers.set(p,timer);
+}
+
 async function playPad(i){
  if(sequencePlaying||sequencePreparing)stopSequence();
  const p=pads[i];if(!p||!sourceBuffer||padPending.has(i))return;
