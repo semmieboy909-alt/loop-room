@@ -6,13 +6,13 @@ importScripts('./rubberband-wasm.umd.min.js');
 
 const OPTION_ENGINE_FINER = 0x20000000;
 const OPTION_CHANNELS_TOGETHER = 0x10000000;
-const OPTION_FORMANT_PRESERVED = 0x01000000;
-const OPTION_THREADING_NEVER = 0x00010000;
+const OPTION_PITCH_HIGH_QUALITY = 0x02000000;
+// Rubber Band's integration guide recommends this combination for maximum
+// quality offline pitch shifting: R3/Finer + linked stereo + high-quality pitch.
 const RUBBER_BAND_OPTIONS =
   OPTION_ENGINE_FINER |
   OPTION_CHANNELS_TOGETHER |
-  OPTION_FORMANT_PRESERVED |
-  OPTION_THREADING_NEVER;
+  OPTION_PITCH_HIGH_QUALITY;
 
 let apiPromise = null;
 
@@ -76,9 +76,9 @@ async function processJob(job) {
   let outputFrames = 0;
 
   try {
-    // EngineFiner selects Rubber Band R3, the higher-quality multi-resolution
-    // engine. Offline mode is selected by the absence of ProcessRealTime.
-    // PitchHighQuality is a real-time-only option and is intentionally not set.
+    // EngineFiner selects Rubber Band R3. PitchHighQuality, ChannelsTogether
+    // and EngineFiner are the official guide's suggested starting combination
+    // for maximum-quality offline pitch shifting.
     state = api.rubberband_new(
       sampleRate,
       channels,
