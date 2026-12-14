@@ -1,0 +1,70 @@
+name: Build InnoExtract Android native libraries
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - android-innoextract-native
+    paths:
+      - ".github/workflows/innoextract-android-native.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Android parser libraries
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out LOOP ROOM
+        uses: actions/checkout@v4
+
+      - name: Check out innowrap Android build kit
+        uses: actions/checkout@v4
+        with:
+          repository: KnossosNET/innowrap
+          ref: main
+          path: innowrap-kit
+
+      - name: Build native libraries for Android ABIs
+        run: |
+          mkdir -p "$RUNNER_TEMP/innowrap-output"
+          docker build --platform=linux/amd64 \
+            -f innowrap-kit/native/Dockerfile.innowrap-android \
+            -t loop-room-innowrap-android innowrap-kit/native
+          docker run --rm --platform=linux/amd64 \
+            -v "$RUNNER_TEMP/innowrap-output:/work/prebuilt_android_innowrap" \
+            loop-room-innowrap-android
+          test -s "$RUNNER_TEMP/innowrap-output/arm64-v8a/libinnowrap.so"
+          find "$RUNNER_TEMP/innowrap-output" -name 'libinnowrap.so' -type f -print
+
+      - name: Package native libraries and licenses
+        run: |
+          mkdir -p package/licenses
+          cp -R "$RUNNER_TEMP/innowrap-output" package/jniLibs
+          cp innowrap-kit/LICENSE package/licenses/INNOWRAP-GPL-3.0.txt
+          cp innowrap-kit/native/wrapper/innowrap.h package/innowrap.h
+          cat > package/README.txt <<'EOF'
+          LOOP ROOM Android InnoExtract native parser libraries
+
+          This build contains parser-only libinnowrap.so libraries for Android.
+          Supported ABIs: arm64-v8a, armeabi-v7a, x86, x86_64.
+
+          IMPORTANT: These are native libraries, NOT an installable APK and NOT
+          a complete extractor. A mobile app still needs the managed extraction
+          layer (archive decompression, Android file picker, and output handling)
+          before it can extract installer contents.
+
+          The native parser is based on KnossosNET/innowrap and innoextract.
+          See the included license and upstream project for source and terms.
+          EOF
+          cd package
+          zip -qr "$GITHUB_WORKSPACE/LOOP-ROOM-InnoExtract-Android-native.zip" .
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LOOP-ROOM-InnoExtract-Android-native
+          path: LOOP-ROOM-InnoExtract-Android-native.zip
+          if-no-files-found: error
+          retention-days: 30
