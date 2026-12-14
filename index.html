@@ -344,13 +344,13 @@ async function playPad(i){
    stretch.connect(filter);
    if(loopEnabled){
     const latency=await stretch.latencyDetails();
-    stretch.schedule({
+    await stretch.schedule({
      active:true,input:0,output:ac.currentTime+Math.max(0,Number(latency?.output)||0),
      rate:playbackRate,semitones:pitchSemitones,
      loopStart:0,loopEnd:inputDuration
     });
    }else{
-    stretch.start(undefined,0,inputDuration/playbackRate,playbackRate,pitchSemitones);
+    await stretch.start(undefined,0,inputDuration/playbackRate,playbackRate,pitchSemitones);
    }
    const voice={node:stretch,gain,isStretch:true};
    activeVoices.set(i,voice);
