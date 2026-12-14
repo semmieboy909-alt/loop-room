@@ -111,7 +111,7 @@ def main() -> None:
     replace_once(
         native / "Android.mk",
         "LOCAL_CPP_FEATURES := exceptions rtti\n",
-        "LOCAL_CPP_FEATURES := exceptions rtti\nLOCAL_CPPFLAGS += -std=c++17\n",
+        "LOCAL_CPP_FEATURES := exceptions rtti\nLOCAL_CPPFLAGS += -std=c++14\n",
         "enable modern C++ on Android",
     )
     replace_once(
