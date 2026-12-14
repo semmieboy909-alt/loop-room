@@ -1,19 +1,25 @@
-# LOOP ROOM v1.5.1 — mobile sample workstation
+# LOOP ROOM v1.6.0 — mobile sample workstation
 
-LOOP ROOM is a local mobile sampler and loop arranger. The Android app opens in landscape and immersive fullscreen. Audio is decoded and processed locally; the original track stays on the device.
+LOOP ROOM is a local mobile sampler and loop arranger. The Android app opens in landscape and immersive fullscreen. Audio is decoded and processed locally; imported tracks and projects stay on the device.
 
-## Audio engine
+## Pitch and time-stretch engine
 
-- The app uses the official Signalsmith Stretch 1.3.2 Web Audio/WASM AudioWorklet build, bundled locally under its MIT license.
-- Pad triggers share a cached realtime worklet per cue, avoiding a fresh pitch-engine boot on every tap.
-- The sequencer uses realtime pitch processing rather than the old silent offline-render route. Pitched pad occurrences are prepared as separate scheduled worklet instances so repeated cues do not overwrite each other's events.
-- Unprocessed cues use native AudioBufferSourceNodes.
-- Cue points remain in source-file time. KEY SHIFT, TIME STRETCH and project BPM are independent controls.
-- Test pitch and transitions on the target Samsung; audio behaviour can vary by Android WebView/device.
+v1.6.0 replaces the previous realtime Signalsmith route with **Rubber Band Library 3.3.0, R3 / Finer engine**, built for WebAssembly.
+
+- R3/Finer is selected for higher-quality offline processing. It is designed for material where the finer engine's quality is worth the extra CPU.
+- The worker runs Rubber Band's documented offline two-pass process (study, then process/retrieve) away from the UI and audio threads.
+- Pitch and time ratio are independent: KEY SHIFT is converted to a pitch ratio; BPM/TIME STRETCH sets the output duration ratio.
+- The rendered result is cached as an AudioBuffer. A pad tap plays that buffer with a native Web Audio buffer source instead of starting an AudioWorklet pitch engine.
+- Pitch/time controls debounce and pre-render the new result after the user stops adjusting them.
+- The sequencer uses the same cached, rendered pad buffers as individual pad buttons. It does not have a separate pitch-processing implementation.
+- Rubber Band's offline processing handles its own start padding and delay compensation. LOOP ROOM crops to the requested output duration.
+- The WASM, wrapper, worker, and license are bundled locally in the website/APK. Pitch does not need an internet connection after the app has loaded its assets.
+
+R3/Finer uses more processing power than the faster engine. A longer or complex sample may take a moment to render the first time; after it is cached, pad playback is immediate. The target Samsung still needs an acoustic test; build success and JavaScript checks do not prove subjective audio quality.
 
 ## Sequencer
 
-The SEQUENCER tab arranges existing pads in order. Each step can choose a pad, repeat it 1–16 times, move, or delete it. CHAIN LOOP repeats the entire arrangement. Pitched steps use scheduled Signalsmith worklets; ordinary steps use native buffer sources. Small transitions are applied between different pads.
+The SEQUENCER tab arranges existing pads in order. Each step can choose a pad, repeat it 1–16 times, move, or delete it. CHAIN LOOP repeats the whole arrangement. The sequencer renders each unique pad first and then schedules normal AudioBufferSourceNodes, so it shares the pad engine/cache and avoids pitch calculations during playback.
 
 ## Saving sessions and projects
 
@@ -25,11 +31,14 @@ The app uses IndexedDB on the device:
 
 ## Build and publish
 
-- `npm run prepare:web` copies the app and official Signalsmith module into `www/`.
-- GitHub Actions deploys the built `www/` folder to GitHub Pages.
-- The Android workflow builds a landscape immersive APK and publishes a direct GitHub Release download. Android app version is taken from `package.json`.
+- `npm run prepare:web` copies the app, Rubber Band worker, WASM binary, UMD wrapper, and license files into `www/`.
+- GitHub Actions deploys the built `www/` folder to GitHub Pages and builds the Samsung APK.
+- Android app version is taken from `package.json`; v1.6.0 uses Android versionCode 11.
 
+## Licensing and source
 
-## v1.5.1 Signalsmith integration correction
+Rubber Band Library and the `rubberband-wasm` WebAssembly wrapper are GPL version 2 software. Because this build integrates and distributes them, LOOP ROOM v1.6.0 is marked GPL-2.0-only. The GPL-2.0 license is included in this repository and app assets. The corresponding app source and build scripts are available in this repository.
 
-Realtime pitch worklets receive channel data with the ArrayBuffer transfer list, as shown in the official Signalsmith Web Audio demo. Pad and sequence start times are expressed in the output-time domain; LOOP ROOM no longer adds worklet output latency a second time because Signalsmith compensates for that latency internally. The app version is 1.5.1 (Android versionCode 10).
+- Rubber Band Library source and licensing: https://breakfastquay.com/rubberband/
+- Rubber Band WebAssembly wrapper: https://github.com/Daninet/rubberband-wasm
+- This application's corresponding source: https://github.com/semmieboy909-alt/loop-room
