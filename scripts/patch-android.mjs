@@ -102,8 +102,8 @@ const namePattern = /(\bversionName\s*=?\s*)["'][^"']*["']/;
 if (!codePattern.test(gradle) || !namePattern.test(gradle)) {
   throw new Error('Could not update Android versionCode/versionName in ' + appGradle);
 }
-gradle = gradle.replace(codePattern, (_match, prefix) => prefix + '7');
-gradle = gradle.replace(namePattern, (_match, prefix) => prefix + '"1.4.3"');
+gradle = gradle.replace(codePattern, (_match, prefix) => prefix + '8');
+gradle = gradle.replace(namePattern, (_match, prefix) => prefix + '"1.4.4"');
 await writeFile(appGradle, gradle, 'utf8');
 
 // Keep the launcher name clean and consistent.
@@ -118,4 +118,4 @@ try {
   if (error.code !== 'ENOENT') throw error;
 }
 
-console.log('Configured LOOP ROOM v1.4.3: landscape, immersive fullscreen, and Android versionCode 6.');
+console.log('Configured LOOP ROOM v1.4.4: landscape, immersive fullscreen, and Android versionCode 8.');
