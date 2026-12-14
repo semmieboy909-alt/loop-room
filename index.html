@@ -121,7 +121,7 @@
 <div class="overlay" id="messageOverlay"><div class="dialog"><h2 id="messageTitle">Notice</h2><p id="messageText"></p><div style="text-align:right"><button class="primary" id="messageClose">OK</button></div></div></div>
 <div id="toast" style="position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#f1d34b;color:#111;padding:7px 12px;border-radius:4px;font-size:10px;font-weight:900;z-index:80;display:none;max-width:90vw;text-align:center"></div>
 <script type="module">
-const APP_VERSION='1.4.2', $=id=>document.getElementById(id);
+const APP_VERSION='1.4.3', $=id=>document.getElementById(id);
 const COLORS=['#d00000','#b94a00','#ffc400','#c77c00','#a6a600','#32a000','#e00014','#b58c00','#b24a00','#d00000','#c00000','#ae2700','#b44a00','#092fbf','#ad4a00','#b52700','#a97800','#b41419','#00a72c','#c00010','#00a22e','#c0004b','#b34c00','#c50088','#0a24bd','#00a334','#0b27bb','#c6001d','#b7009b','#cb4a00','#bb00a6','#00a32c'];
 const HOTKEYS=Array(16).fill('').concat(['Y','H','U','J','K','O','L','P','A','W','S','E','D','F','T','G']),DEFAULT={level:.85,filter:20000,attack:0,release:.12,stretch:0,pitch:0,reverse:false,favorite:false};
 let audioContext=null,sourceBuffer=null,peaks=null,pads=Array(32).fill(null),selectedPad=0,selectedSet=new Set(),playhead=0,view={start:0,span:1},drag=null,pointers=new Map(),pinch=null,activeVoices=new Map(),trackNode=null,trackStartedAt=0,trackOffset=0,raf=0,enginePromise=null,mono=true,holdMode=false,loopEnabled=true,syncEnabled=true,keyboardMode=false,padSelectMode=false,snapEnabled=true,autoPlayNew=true,masterLevel=.9,cueLengthBeats=4,history=[],future=[];
@@ -299,8 +299,84 @@ async function loadPadBuffer(p){
  p.loopCache=null;
  return out;
 }
-async function playPad(i){const p=pads[i];if(!p||!sourceBuffer)return;if(mono)for(const k of [...activeVoices.keys()])if(k!==i)stopPad(k);if(activeVoices.has(i)){stopPad(i);return}status('Processing pad '+String(i+1).padStart(2,'0')+'…');try{const ac=ctx();await ac.resume();const rawBuffer=await loadPadBuffer(p),buf=loopEnabled?getPadLoopBuffer(p,rawBuffer):rawBuffer,node=ac.createBufferSource(),filter=ac.createBiquadFilter(),gain=ac.createGain();node.buffer=buf;node.loop=loopEnabled;node.loopStart=0;node.loopEnd=buf.duration;filter.type='lowpass';filter.frequency.value=p.filter;node.connect(filter);filter.connect(gain);gain.connect(getEffectsGraph(ac).input);const now=ac.currentTime;gain.gain.setValueAtTime(0,now);gain.gain.linearRampToValueAtTime(p.level*masterLevel,now+Math.max(.003,p.attack));node.start();activeVoices.set(i,{node,gain});node.onended=()=>{activeVoices.delete(i);renderPads();status('Ready')};renderPads();status('Playing pad '+String(i+1).padStart(2,'0'),true)}catch(e){console.error(e);message('Could not process sample',e.message+' Your cue points have not been changed.');status('Pad processing failed')}}
-function stopPad(i){const v=activeVoices.get(i);if(!v)return;const now=ctx().currentTime,release=(pads[i]?.release||0)+.015;try{v.gain.gain.cancelScheduledValues(now);v.gain.gain.setTargetAtTime(0,now,Math.max(.01,release/4));v.node.stop(now+Math.max(.03,release))}catch(e){}activeVoices.delete(i);renderPads()}
+async function playPad(i){
+ const p=pads[i];if(!p||!sourceBuffer)return;
+ if(mono)for(const k of [...activeVoices.keys()])if(k!==i)stopPad(k);
+ if(activeVoices.has(i)){stopPad(i);return}
+ status('Preparing pad '+String(i+1).padStart(2,'0')+'…');
+ try{
+  const ac=ctx();await ac.resume();
+  const sr=sourceBuffer.sampleRate,ch=Math.min(2,sourceBuffer.numberOfChannels);
+  const sourceStart=clamp(Number(p.start)||0,0,sourceBuffer.duration);
+  const sourceEnd=clamp(Number(p.end)||sourceBuffer.duration,sourceStart+MINLEN,sourceBuffer.duration);
+  const from=clamp(Math.floor(sourceStart*sr),0,sourceBuffer.length-1);
+  const to=clamp(Math.floor(sourceEnd*sr),from+1,sourceBuffer.length);
+  const frames=to-from,inputDuration=frames/sr;
+  const sourceBpm=clamp(Number($('sourceBpm').value)||100,40,240);
+  const projectBpm=clamp(Number($('projectBpm').value)||sourceBpm,40,240);
+  const bpmRate=syncEnabled?projectBpm/sourceBpm:1;
+  const stretchRate=100/(100+clamp(Number(p.stretch)||0,-50,50));
+  const playbackRate=clamp(bpmRate*stretchRate,.5,2);
+  const pitchSemitones=clamp(Number(p.pitch)||0,-24,24);
+  const needsStretch=Math.abs(playbackRate-1)>.0001||Math.abs(pitchSemitones)>.001;
+  const filter=ac.createBiquadFilter(),gain=ac.createGain();
+  filter.type='lowpass';filter.frequency.value=p.filter;filter.Q.value=.7;
+  filter.connect(gain);gain.connect(getEffectsGraph(ac).input);
+  const now=ac.currentTime;
+  gain.gain.setValueAtTime(0,now);
+  gain.gain.linearRampToValueAtTime(p.level*masterLevel,now+Math.max(.003,p.attack));
+
+  if(needsStretch){
+   // Use Signalsmith as a live AudioWorklet source for pad playback.
+   // This avoids OfflineAudioContext rendering, which can return a silent
+   // buffer on Android WebView even though the source pad plays normally.
+   const SignalsmithStretch=await loadEngine();
+   const stretch=await SignalsmithStretch(ac,{
+    numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[ch]
+   });
+   const channelArrays=[];
+   for(let c=0;c<ch;c++){
+    const copy=new Float32Array(sourceBuffer.getChannelData(c).subarray(from,to));
+    if(p.reverse)copy.reverse();
+    channelArrays.push(copy);
+   }
+   await stretch.addBuffers(channelArrays,channelArrays.map(channel=>channel.buffer));
+   stretch.connect(filter);
+   if(loopEnabled){
+    const latency=await stretch.latencyDetails();
+    stretch.schedule({
+     active:true,input:0,output:ac.currentTime+Math.max(0,Number(latency?.output)||0),
+     rate:playbackRate,semitones:pitchSemitones,
+     loopStart:0,loopEnd:inputDuration
+    });
+   }else{
+    stretch.start(undefined,0,inputDuration/playbackRate,playbackRate,pitchSemitones);
+   }
+   const voice={node:stretch,gain,isStretch:true};
+   activeVoices.set(i,voice);
+   if(!loopEnabled){
+    const lifeMs=(inputDuration/playbackRate+1.5)*1000;
+    voice.cleanupTimer=setTimeout(()=>{
+     if(activeVoices.get(i)===voice){activeVoices.delete(i);try{stretch.disconnect();filter.disconnect();gain.disconnect()}catch(e){}renderPads();status('Ready')}
+    },lifeMs);
+   }
+  }else{
+   const buf=await loadPadBuffer(p),node=ac.createBufferSource();
+   node.buffer=loopEnabled?getPadLoopBuffer(p,buf):buf;
+   node.loop=loopEnabled;node.loopStart=0;node.loopEnd=node.buffer.duration;
+   node.connect(filter);node.start();
+   const voice={node,gain,isStretch:false};
+   activeVoices.set(i,voice);
+   node.onended=()=>{if(activeVoices.get(i)===voice){activeVoices.delete(i);renderPads();status('Ready')}};
+  }
+  renderPads();status('Playing pad '+String(i+1).padStart(2,'0'),true);
+ }catch(e){
+  console.error('LOOP ROOM pad playback failed:',e);
+  message('Could not play pad',String(e?.message||e)+' Check AudioWorklet support and try again.');
+  status('Pad processing failed');
+ }
+}
+function stopPad(i){const v=activeVoices.get(i);if(!v)return;const now=ctx().currentTime,release=(pads[i]?.release||0)+.015;try{v.gain.gain.cancelScheduledValues(now);v.gain.gain.setTargetAtTime(0,now,Math.max(.01,release/4));v.node.stop(now+Math.max(.03,release))}catch(e){}if(v.cleanupTimer)clearTimeout(v.cleanupTimer);setTimeout(()=>{try{v.node.disconnect();v.gain.disconnect()}catch(e){}},Math.max(50,release*1000+50));activeVoices.delete(i);renderPads()}
 function stopAllPads(){for(const i of [...activeVoices.keys()])stopPad(i)}
 function toggleTrack(){if(!sourceBuffer)return;if(trackNode){trackNode.stop();trackNode=null;cancelAnimationFrame(raf);$('trackPlay').textContent='▶';status('Source stopped');return}stopAllPads();const ac=ctx(),n=ac.createBufferSource();n.buffer=sourceBuffer;n.connect(ac.destination);n.start(0,playhead);trackNode=n;trackOffset=playhead;trackStartedAt=ac.currentTime;$('trackPlay').textContent='Ⅱ';status('Playing source track',true);const tick=()=>{if(!trackNode)return;playhead=Math.min(sourceBuffer.duration,trackOffset+ctx().currentTime-trackStartedAt);renderWave();if(playhead>=sourceBuffer.duration){trackNode=null;$('trackPlay').textContent='▶';status('Track finished');return}raf=requestAnimationFrame(tick)};raf=requestAnimationFrame(tick);n.onended=()=>{if(trackNode===n){trackNode=null;$('trackPlay').textContent='▶';status('Track finished')}}}
 $('trackPlay').onclick=toggleTrack;$('loadTrack').onclick=()=>$('audioFile').click();
