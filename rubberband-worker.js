@@ -52,7 +52,7 @@ async function processJob(job) {
   if (!Number.isFinite(sampleRate) || sampleRate < 8000 || sampleRate > 192000) {
     throw new Error('Unsupported sample rate: ' + sampleRate);
   }
-  if (!Number.isFinite(timeRatio) || timeRatio < 0.25 || timeRatio > 2.0) {
+  if (!Number.isFinite(timeRatio) || timeRatio < 0.25 || timeRatio > 4.0) {
     throw new Error('Unsupported time-stretch ratio: ' + timeRatio);
   }
   if (!Number.isFinite(pitchScale) || pitchScale < 0.25 || pitchScale > 4.0) {
