@@ -784,7 +784,7 @@ async function playPad(i){
   const peak=clamp(dbToLinear(p.level)*masterLevel,0,4),when=ac.currentTime+.012;
   const node=ac.createBufferSource(),filter=ac.createBiquadFilter(),gain=ac.createGain();
   node.buffer=buffer;node.loop=!!loopEnabled;node.loopStart=0;node.loopEnd=buffer.duration;
-  filter.type='lowpass';filter.frequency.value=clamp(Number(p.filter)||20000,40,ac.sampleRate*.48);filter.Q.value=.7;
+  filter.type='lowpass';filter.frequency.value=clamp(Number(p.filter)||17000,80,Math.min(17000,ac.sampleRate*.48));filter.Q.value=.7;
   node.connect(filter);filter.connect(gain);gain.connect(getEffectsGraph(ac).input);
   setVoiceEnvelope(gain,peak,when,p.attack);node.start(when);
   const voice={node,gain,isStretch:false};activeVoices.set(i,voice);
@@ -961,7 +961,6 @@ window.addEventListener('keydown',e=>{
  e.preventDefault();if(holdMode)heldKeyboardPads.add(i);playPad(i);
 });
 window.addEventListener('keyup',e=>{
- if(!holdMode||!keyboardMode)return;
  const i=HOTKEYS.indexOf(e.key.toUpperCase());
  if(i>=0&&heldKeyboardPads.delete(i))stopPad(i);
 });
@@ -1125,7 +1124,7 @@ function scheduleSequenceCycle(startAt,cycleIndex){
   const peak=clamp(dbToLinear(p.level)*masterLevel,0,4),attack=Math.min(Math.max(.003,Number(p.attack)||.003),duration*.45);
   const node=ac.createBufferSource(),filter=ac.createBiquadFilter(),gain=ac.createGain();
   node.buffer=buffer;node.loop=true;node.loopStart=0;node.loopEnd=buffer.duration;
-  filter.type='lowpass';filter.frequency.value=clamp(Number(p.filter)||20000,40,ac.sampleRate*.48);filter.Q.value=.7;
+  filter.type='lowpass';filter.frequency.value=clamp(Number(p.filter)||17000,80,Math.min(17000,ac.sampleRate*.48));filter.Q.value=.7;
   node.connect(filter);filter.connect(gain);gain.connect(fx.input);
   gain.gain.setValueAtTime(sameAsPrevious?peak:0,when);
   if(!sameAsPrevious)gain.gain.linearRampToValueAtTime(peak,when+attack);
@@ -1328,7 +1327,7 @@ async function restoreProjectState(state){
  keyboardMode=!!state.keyboardMode;snapEnabled=state.snapEnabled!==false;autoPlayNew=state.autoPlayNew!==false;
  masterLevel=Number.isFinite(state.masterLevel)?state.masterLevel:.9;cueLengthBeats=Number(state.cueLengthBeats)||4;
  selectedPad=clamp(Number(state.selectedPad)||0,0,31);playhead=Math.max(0,Number(state.playhead)||0);sequenceLoopEnabled=!!state.sequenceLoopEnabled;
- const savedVersion=String(state.version||'1.0.0').split('.').map(v=>Number(v)||0),legacyLinearLevel=savedVersion[0]<1||(savedVersion[0]===1&&savedVersion[1]<7);
+ const savedVersion=String(state.version||'1.0.0').split('.').map(v=>Number(v)||0),savedLevelIsDb=savedVersion[0]>1||(savedVersion[0]===1&&(savedVersion[1]>7||(savedVersion[1]===7&&(savedVersion[2]||0)>=1))),legacyLinearLevel=!savedLevelIsDb;
  pads=Array.from({length:32},(_,i)=>{
   const saved=state.pads?.[i];if(!saved)return null;
   const restored={...DEFAULT,...saved,cache:null,rawCache:null,loopCache:null,renderedLoopCache:null};
