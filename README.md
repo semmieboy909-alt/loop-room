@@ -44,7 +44,7 @@ Rubber Band Library and the `rubberband-wasm` WebAssembly wrapper are GPL versio
 - This application's corresponding source: https://github.com/semmieboy909-alt/loop-room
 
 
-## v1.6.3 Serato-style layout pass
+## v1.7.0 Serato-style layout pass
 
 - Split the track metadata strip (track title, source BPM, key, time) from the transport row (play, load, trigger, mono/poly, cue, project BPM, sync, loop).
 - Rebalanced the landscape grid to give the source waveform more height relative to the 8×4 cue-pad surface.
@@ -53,6 +53,17 @@ Rubber Band Library and the `rubberband-wasm` WebAssembly wrapper are GPL versio
 - Existing Rubber Band R3 offline rendering and project/session persistence are preserved.
 
 
-## v1.6.3 reference calibration
+## v1.7.0 reference calibration
 
 The 32 pad background swatches were sampled from the provided Serato Sample screenshot and arranged row-by-row. Rotary pointer and numeric step arrows use the red indicator colour from the reference. The Key Shift label no longer includes the app-only LOCKED annotation.
+
+
+## v1.7.0 sampler workflow and audio analysis update
+
+- Merged source metadata (track title, BPM, estimated key and duration) into the same compact transport deck as play/load/trigger/mono/cue/project BPM/sync/loop controls, removing an extra row and returning vertical space to the waveform and pad bank.
+- Waveform analysis now calculates low, mid and high frequency-band energy from the real decoded audio; the main waveform uses those actual band ratios for its spectrum colours. Cue ranges remain overlaid with a warm selection tint and retain their cue handles.
+- Added a lightweight FFT/chroma-based musical-key estimate across up to 48 windows of the loaded audio, reporting the most likely major/minor key in the source-key selector. The user can override it manually; short, noisy or harmonically ambiguous material may be uncertain.
+- Extended per-pad time stretch to -75% through +300%, within the bundled Rubber Band offline ratio range (0.25×–4×). Key Shift remains independent and is still measured in semitones.
+- Attack/release controls now use the full 0–10 second range. Pad release is a real linear gain ramp instead of a short exponential stop.
+- Updated the Options description to reflect that the Rubber Band WebAssembly worker is bundled locally and runs offline after installation.
+- Existing local IndexedDB projects, cue positions, source audio and sequencer architecture are preserved. Stem separation remains intentionally unavailable until a genuine offline model can be bundled and tested; no decorative stem switches were added.
