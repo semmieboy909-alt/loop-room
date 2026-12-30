@@ -44,7 +44,7 @@ Rubber Band Library and the `rubberband-wasm` WebAssembly wrapper are GPL versio
 - This application's corresponding source: https://github.com/semmieboy909-alt/loop-room
 
 
-## v1.7.0 Serato-style layout pass
+## v1.7.1 Serato-style layout pass
 
 - Split the track metadata strip (track title, source BPM, key, time) from the transport row (play, load, trigger, mono/poly, cue, project BPM, sync, loop).
 - Rebalanced the landscape grid to give the source waveform more height relative to the 8×4 cue-pad surface.
@@ -53,12 +53,12 @@ Rubber Band Library and the `rubberband-wasm` WebAssembly wrapper are GPL versio
 - Existing Rubber Band R3 offline rendering and project/session persistence are preserved.
 
 
-## v1.7.0 reference calibration
+## v1.7.1 reference calibration
 
 The 32 pad background swatches were sampled from the provided Serato Sample screenshot and arranged row-by-row. Rotary pointer and numeric step arrows use the red indicator colour from the reference. The Key Shift label no longer includes the app-only LOCKED annotation.
 
 
-## v1.7.0 sampler workflow and audio analysis update
+## v1.7.1 sampler workflow and audio analysis update
 
 - Merged source metadata (track title, BPM, estimated key and duration) into the same compact transport deck as play/load/trigger/mono/cue/project BPM/sync/loop controls, removing an extra row and returning vertical space to the waveform and pad bank.
 - Waveform analysis now calculates low, mid and high frequency-band energy from the real decoded audio; the main waveform uses those actual band ratios for its spectrum colours. Cue ranges remain overlaid with a warm selection tint and retain their cue handles.
@@ -67,3 +67,11 @@ The 32 pad background swatches were sampled from the provided Serato Sample scre
 - Attack/release controls now use the full 0–10 second range. Pad release is a real linear gain ramp instead of a short exponential stop.
 - Updated the Options description to reflect that the Rubber Band WebAssembly worker is bundled locally and runs offline after installation.
 - Existing local IndexedDB projects, cue positions, source audio and sequencer architecture are preserved. Stem separation remains intentionally unavailable until a genuine offline model can be bundled and tested; no decorative stem switches were added.
+
+
+## v1.7.1 control consistency and project migration
+
+- Per-pad LEVEL now uses -12 to +12 dB, converted to linear gain for playback with headroom preserved through the output compressor.
+- Existing projects created before v1.7.0 are migrated from their former 0–1 linear level values to equivalent dB values on restore. Existing cue positions, source tracks, settings and sequences remain intact.
+- The sequencer uses the same dB gain and per-pad attack/release settings as pad playback.
+- Keyboard HOLD now starts on keydown and releases on keyup; repeat events are ignored, and focus loss releases any held keyboard pads. Touch HOLD captures the pointer so lifting outside the button still releases the cue.
