@@ -102,8 +102,8 @@ const namePattern = /(\bversionName\s*=?\s*)["'][^"']*["']/;
 if (!codePattern.test(gradle) || !namePattern.test(gradle)) {
   throw new Error('Could not update Android versionCode/versionName in ' + appGradle);
 }
-gradle = gradle.replace(codePattern, (_match, prefix) => prefix + '14');
-gradle = gradle.replace(namePattern, (_match, prefix) => prefix + '"1.6.3"');
+gradle = gradle.replace(codePattern, (_match, prefix) => prefix + '15');
+gradle = gradle.replace(namePattern, (_match, prefix) => prefix + '"1.7.0"');
 await writeFile(appGradle, gradle, 'utf8');
 
 // Keep the launcher name clean and consistent.
@@ -118,4 +118,4 @@ try {
   if (error.code !== 'ENOENT') throw error;
 }
 
-console.log('Configured LOOP ROOM v1.6.3: Serato-style layout and sampled pad colour calibration, landscape immersive fullscreen, Android versionCode 14.');
+console.log('Configured LOOP ROOM v1.7.0: integrated single-row transport, spectral waveform, automatic key estimate, expanded stretch and envelope controls, landscape immersive fullscreen, Android versionCode 15.');
